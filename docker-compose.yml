@@ -1,5 +1,5 @@
 # ==============================================================================
-# Public document proxy for d.velop documents
+# dvelop-public-documents: public download service for d.velop documents
 # ==============================================================================
 # Quick start:
 #   cp .env.example .env      # then edit .env (DMS_API_KEY, ALLOWED_HOSTS, ...)
@@ -8,11 +8,11 @@
 # See README.md and docs/operations.md.
 
 services:
-  dms-proxy:
+  dvelop-public-documents:
     build:
       context: ./app
-    image: jade/dms-public-proxy:latest
-    container_name: dms_public_proxy
+    image: jade/dvelop-public-documents:latest
+    container_name: dvelop_public_documents
     env_file:
       - .env
     environment:
@@ -52,6 +52,6 @@ services:
 
 volumes:
   data:
-    name: dms_proxy_data
+    name: dvelop_public_documents_data
   secrets:
-    name: dms_proxy_secrets
+    name: dvelop_public_documents_secrets

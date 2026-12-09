@@ -9,6 +9,7 @@
   with early purge (failed requests are dropped first); IPv6 rate-limit buckets /56 and larger cache; start-up checks for
   permissive `DOCUMENT_ID_PATTERN`, `ALLOWED_HOSTS=*` and placeholder repository id; real identifiers replaced by placeholders.
 - Added `docs/security-assessment.md`.
+- Project renamed to `dvelop-public-documents` (image, container, service and volume names, user agent); trademark notice added.
 - Single configuration file: `.env` in the project root (template `.env.example`) – used by docker compose for the
   port mapping (`HTTP_PORT`, `BIND_ADDRESS`) and passed to the container; replaces `env/dms_proxy.env`.
 - Licensed under Apache-2.0 (David Kleinhans, Jade Hochschule); NOTICE added.

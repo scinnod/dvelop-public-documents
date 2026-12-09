@@ -42,4 +42,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build image
-        run: docker build --tag dms-public-proxy:ci app
+        run: docker build --tag dvelop-public-documents:ci app

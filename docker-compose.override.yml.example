@@ -4,10 +4,10 @@
 #   docker network ls                      # find the proxy's network name
 #   cp docker-compose.override.yml.example docker-compose.override.yml
 #
-# The proxy then forwards https://d3web.jade-hs.de/ to http://dms_public_proxy:8000
+# The proxy then forwards https://d3web.jade-hs.de/ to http://dvelop_public_documents:8000
 
 services:
-  dms-proxy:
+  dvelop-public-documents:
     ports: !reset []
     networks:
       - proxy

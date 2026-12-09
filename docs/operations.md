@@ -40,7 +40,7 @@ docker compose up -d --build
 docker compose logs -f
 ```
 
-`docker compose` creates the volumes `dms_proxy_data` (SQLite log) and `dms_proxy_secrets`
+`docker compose` creates the volumes `dvelop_public_documents_data` (SQLite log) and `dvelop_public_documents_secrets`
 (generated Django secret key, created on first start with mode 0600). `./branding` is mounted read-only.
 
 By default the port is published on `127.0.0.1:8000` (reachable only from the host itself, for a reverse proxy on the
@@ -48,7 +48,7 @@ same host). Both values are set in `.env` (`BIND_ADDRESS`, `HTTP_PORT`). For a q
 proxy use e.g. `HTTP_PORT=8888`, `BIND_ADDRESS=0.0.0.0`, `TRUSTED_PROXY_COUNT=0` and put the host name you browse to
 in `ALLOWED_HOSTS` (plain HTTP – not for production; the status page then needs `STATUS_ALLOW_HTTP=true`). To join the Docker network of your reverse proxy
 instead, copy `docker-compose.override.yml.example` to `docker-compose.override.yml`, set the network name and
-point the proxy to `http://dms_public_proxy:8000`.
+point the proxy to `http://dvelop_public_documents:8000`.
 
 Test:
 
@@ -109,7 +109,7 @@ broken links or missing permissions of the technical user (check `forbidden` row
 
 ```bash
 # Quick look inside the running container (the image has no sqlite3 binary, but Django's shell works):
-docker compose exec dms-proxy python manage.py shell -c "
+docker compose exec dvelop-public-documents python manage.py shell -c "
 from django.db.models import Count
 from publicdocs.models import DownloadLog
 for r in DownloadLog.objects.filter(outcome='ok').values('document_id').annotate(n=Count('id')).order_by('-n')[:20]:
@@ -124,9 +124,9 @@ Table `publicdocs_downloadlog`: `timestamp` (UTC), `document_id`, `outcome` (`ok
 | Task | How |
 |---|---|
 | Update | `git pull && docker compose build --pull && docker compose up -d` (migrations run at start). |
-| Logs | `docker compose logs dms-proxy` (JSON-file driver, rotated 5 × 10 MB). Application logs contain document ids and outcomes, never client addresses or credentials. |
-| Purge now | `docker compose exec dms-proxy python manage.py purge_logs` (otherwise automatic, hourly, on regular requests). |
-| Backup | Only `dms_proxy_data` is of interest (statistics). The secret key is regenerated automatically if lost; nothing depends on it. |
+| Logs | `docker compose logs dvelop-public-documents` (JSON-file driver, rotated 5 × 10 MB). Application logs contain document ids and outcomes, never client addresses or credentials. |
+| Purge now | `docker compose exec dvelop-public-documents python manage.py purge_logs` (otherwise automatic, hourly, on regular requests). |
+| Backup | Only `dvelop_public_documents_data` is of interest (statistics). The secret key is regenerated automatically if lost; nothing depends on it. |
 | Rotate API key | Create new key in d.velop, edit `.env`, `docker compose up -d`. |
 | Change theme/logo | Edit `PRIMARY_COLOR` / replace `branding/logo.png`, restart (logo is read per request, colour at start). |
 

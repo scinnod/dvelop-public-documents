@@ -55,7 +55,7 @@ Run against a real or fake DMS without Docker (DEBUG allows http and creates a t
 ```bash
 cd app
 set -a; . ../.env; set +a                         # or export the variables by hand
-export DEBUG=true ALLOWED_HOSTS=localhost,127.0.0.1 DATABASE_PATH=/tmp/dms_proxy.sqlite3 LOGO_PATH=./logo.png
+export DEBUG=true ALLOWED_HOSTS=localhost,127.0.0.1 DATABASE_PATH=/tmp/dvelop_public_documents.sqlite3 LOGO_PATH=./logo.png
 ../.venv/bin/python manage.py migrate
 ../.venv/bin/python manage.py runserver 127.0.0.1:8000
 ```

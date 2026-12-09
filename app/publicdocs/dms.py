@@ -28,7 +28,7 @@ from django.conf import settings
 
 logger = logging.getLogger(__name__)
 
-USER_AGENT = "jade-dms-public-proxy/1.0"
+USER_AGENT = "dvelop-public-documents/1.0"
 CHUNK_SIZE = 64 * 1024
 _FILENAME_UNSAFE = re.compile(r'[\x00-\x1f\x7f"<>:*?|]')
 

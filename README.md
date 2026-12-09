@@ -1,4 +1,4 @@
-# d.velop public document proxy
+# dvelop-public-documents
 
 Delivers selected d.velop DMS documents to anonymous visitors through a stable link,
 
@@ -15,6 +15,9 @@ path to the DMS web client.
 | Stack | Python 3.13, Django 6.1 (minimal), gunicorn, httpx, WhiteNoise, SQLite, Bootstrap 5.3 (local) |
 | Runtime | one hardened Docker container (non-root, read-only file system, no capabilities) |
 | Behind | a TLS-terminating reverse proxy (e.g. Nginx Proxy Manager) |
+
+> **Trademark notice:** d.velop is a trademark of d.velop AG. This is an independent, community project for the
+> d.velop DMS REST API. It is not affiliated with, endorsed by or supported by d.velop AG.
 
 ## Behaviour
 
@@ -42,8 +45,8 @@ docker compose up -d --build
 curl -I "http://127.0.0.1:8000/public/download?Q4=P000012345" -H "Host: d3web.jade-hs.de"
 ```
 
-The Django secret key is generated on first start (volume `dms_proxy_secrets`); the statistics database lives in
-volume `dms_proxy_data`. Details, reverse proxy settings and the cut-over from the legacy tool:
+The Django secret key is generated on first start (volume `dvelop_public_documents_secrets`); the statistics database lives in
+volume `dvelop_public_documents_data`. Details, reverse proxy settings and the cut-over from the legacy tool:
 **[docs/operations.md](docs/operations.md)**.
 
 ## Documentation

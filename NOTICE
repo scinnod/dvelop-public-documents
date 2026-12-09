@@ -1,7 +1,10 @@
-d.velop public document proxy
+dvelop-public-documents
 Copyright 2026 David Kleinhans, Jade University of Applied Sciences (Jade Hochschule)
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+d.velop is a trademark of d.velop AG. This project is independent and not affiliated with, endorsed by or
+supported by d.velop AG; the name is used only to describe compatibility with the d.velop DMS REST API.
 
 Third-party components distributed with this repository:
 

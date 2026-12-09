@@ -1,5 +1,5 @@
 """
-Django settings for the public document proxy.
+Django settings for dvelop-public-documents.
 
 All configuration comes from environment variables (see .env.example).
 The application deliberately uses no sessions, no auth, no admin and no CSRF
