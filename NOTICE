@@ -10,7 +10,7 @@ supported by d.velop AG; the name is used only to describe compatibility with th
 
 Third-party components distributed with this repository:
 
-- Bootstrap v5.3.8 (CSS), Copyright 2011-2025 The Bootstrap Authors, MIT License.
+- Bootstrap v5.3.9 (CSS), Copyright 2011-2026 The Bootstrap Authors, MIT License.
   Located in app/publicdocs/static/publicdocs/vendor/bootstrap/ together with its licence text.
 
 Python dependencies (Django, gunicorn, httpx, WhiteNoise, django-ratelimit and their dependencies)
