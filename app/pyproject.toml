@@ -1,0 +1,12 @@
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+extend-exclude = ["migrations", "staticfiles"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "S"]
+ignore = ["RUF012"]  # mutable class attributes are idiomatic in Django Meta/Form classes
+
+[tool.ruff.lint.per-file-ignores]
+"publicdocs/tests/*" = ["S"]
+"config/test_settings.py" = ["S"]

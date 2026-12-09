@@ -1,0 +1,144 @@
+# Operations guide
+
+## 1. Prerequisites
+
+- Docker Engine + Compose v2 on a host that can reach `https://dms.jade-hs.de` (or an internal DMS address).
+- A reverse proxy that terminates TLS for the public host name (e.g. Nginx Proxy Manager).
+- A **technical user** in d.velop with an API key (see 2).
+
+## 2. Prepare the DMS side
+
+1. **Technical user** – create a dedicated user (e.g. `svc-public-download`) in the d.velop user management.
+2. **Permissions (the most important security decision).** Anyone who knows or guesses a document id can ask
+   this service for it, and the service fetches it with the technical user's rights. Therefore the user
+   must have **read access to exactly the documents that are meant to be public – and nothing else**
+   (document type / category / ACL / status based rule in d.3). Check that the user's rights include
+   *exporting the original file*; otherwise only the PDF rendition (`p1`) can be delivered.
+3. **API key** – IdentityProvider app → API keys → create a key for that user. Store it in `.env`.
+4. Optional defence in depth: `DOCUMENT_ALLOWLIST_FILE` (see `docs/configuration.md`).
+
+Manual check of the API (replace values):
+
+```bash
+curl -s -H "Authorization: Bearer $API_KEY" -H "Accept: application/json" \
+     https://dms.jade-hs.de/identityprovider/login
+# -> {"authSessionId":"…","expire":"…"}
+
+curl -s -D - -o /tmp/test.pdf -H "Authorization: Bearer $SESSION_ID" \
+     https://dms.jade-hs.de/dms/r/00000000-0000-0000-0000-000000000000/o2/P000012345/v/current/b/main/c
+# .../b/p1/c returns the generated PDF rendition (only exists for non-PDF originals)
+```
+
+## 3. Install and start
+
+```bash
+cp .env.example .env
+chmod 600 .env
+$EDITOR .env                         # DMS_API_KEY, ALLOWED_HOSTS, STATUS_PASSWORD, …
+cp /path/to/logo.png branding/logo.png   # optional
+docker compose up -d --build
+docker compose logs -f
+```
+
+`docker compose` creates the volumes `dms_proxy_data` (SQLite log) and `dms_proxy_secrets`
+(generated Django secret key, created on first start with mode 0600). `./branding` is mounted read-only.
+
+By default the port is published on `127.0.0.1:8000` (reachable only from the host itself, for a reverse proxy on the
+same host). Both values are set in `.env` (`BIND_ADDRESS`, `HTTP_PORT`). For a quick test from other machines without a
+proxy use e.g. `HTTP_PORT=8888`, `BIND_ADDRESS=0.0.0.0`, `TRUSTED_PROXY_COUNT=0` and put the host name you browse to
+in `ALLOWED_HOSTS` (plain HTTP – not for production; the status page then needs `STATUS_ALLOW_HTTP=true`). To join the Docker network of your reverse proxy
+instead, copy `docker-compose.override.yml.example` to `docker-compose.override.yml`, set the network name and
+point the proxy to `http://dms_public_proxy:8000`.
+
+Test:
+
+```bash
+curl -I "http://127.0.0.1:8000/public/download?Q4=P000012345" -H "Host: <ALLOWED_HOSTS entry>"
+```
+
+## 4. Reverse proxy requirements
+
+- Forward `Host` unchanged and set **`X-Forwarded-For`** and **`X-Forwarded-Proto`** (Nginx:
+  `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` and `proxy_set_header X-Forwarded-Proto $scheme;`;
+  Nginx Proxy Manager does both). `TRUSTED_PROXY_COUNT` must equal the number of proxies that set them (1 for one proxy).
+  The status page is only served when `X-Forwarded-Proto` says `https`.
+- The container port must not be reachable around the proxy (default: published on `127.0.0.1` only). Otherwise
+  clients could forge `X-Forwarded-For` and bypass the per-IP rate limits.
+- Keep response **buffering on** (nginx default) and set a send timeout (`send_timeout 60s;`): slow clients then do not
+  occupy the application's threads. The application additionally caps concurrent downloads and the duration of one download.
+- Do not cache `/public/download` in the proxy unless you accept that withdrawn documents stay visible.
+- Terminate TLS and (optionally) add HSTS at the proxy.
+
+## 5. Moving from the legacy portal (cut-over)
+
+Target situation: the host name **`d3web.jade-hs.de` belongs entirely to this service**, and
+**`dms.jade-hs.de` is the one address of the d.velop web client**. Anyone arriving at `d3web.jade-hs.de` with
+anything other than a public download link is redirected to the same path on `dms.jade-hs.de`
+(`https://d3web.jade-hs.de/dms/r/…/o2/P000012346` → `https://dms.jade-hs.de/dms/r/…/o2/P000012346`; path and query
+are kept). The service has no path-based routing requirement; the reverse proxy for `d3web.jade-hs.de` simply points
+to this container with `ALLOWED_HOSTS=d3web.jade-hs.de` and `REDIRECT_BASE_URL=https://dms.jade-hs.de`.
+The service refuses to start if the redirect host is also in `ALLOWED_HOSTS` (it would redirect to itself).
+
+1. Run the new service under a test host name (`ALLOWED_HOSTS=<test host>`) and compare results for the
+   public documents against the legacy URLs (status, content type, file name, bytes).
+2. Before the switch, check that nothing else relies on `d3web.jade-hs.de` being the web client: bookmarks and
+   links keep working through the redirect, but the browser login session is per host name, so users log in
+   again at `dms.jade-hs.de`. Also check the d.velop configuration (base/alternative host names) and any
+   integrations (e.g. links generated by other systems, the e-campus embedding) that still use `d3web`.
+3. Switch the proxy entry of `d3web.jade-hs.de` to this service. Public links work unchanged, directly (no more
+   301 to `dms.jade-hs.de/public/download/`).
+4. Old links of the form `https://dms.jade-hs.de/public/download/?Q4=…` (the legacy portal's redirect target, possibly
+   bookmarked) are still answered by the legacy tool on `dms.jade-hs.de`. Either route that one path
+   (`/public/`) of `dms.jade-hs.de` to this service at the reverse proxy, sending `Host: d3web.jade-hs.de` upstream
+   (the service itself must never answer for the DMS host), or accept that those few links stop working with the
+   DMS update that removes the SOAP interface.
+5. When stable, set `REDIRECT_PERMANENT=true`.
+
+## 6. Status page
+
+`https://<host>/public/status/` (HTTP Basic, any user name, password = `STATUS_PASSWORD`, at least 16 characters; disabled while empty; **HTTPS only** – over plain HTTP the page answers 403 without asking for a password; repeated wrong passwords lock the page for 15 minutes). For the best protection additionally restrict the path to the university network/VPN at the reverse proxy:
+downloads today / yesterday, average per day, success rate and error count of the last 24 h, daily chart,
+most requested documents, DMS session state, last login error, log size. Only requests that reached the DMS count.
+`/public/health` is the unauthenticated liveness probe used by Docker (it does not call the DMS).
+
+"Success rate" = delivered / all requests that reached the DMS. A high share of *not available* usually means
+broken links or missing permissions of the technical user (check `forbidden` rows in the log);
+*DMS errors* point to DMS downtime, a revoked/expired API key or network problems.
+
+## 7. Evaluating the log
+
+```bash
+# Quick look inside the running container (the image has no sqlite3 binary, but Django's shell works):
+docker compose exec dms-proxy python manage.py shell -c "
+from django.db.models import Count
+from publicdocs.models import DownloadLog
+for r in DownloadLog.objects.filter(outcome='ok').values('document_id').annotate(n=Count('id')).order_by('-n')[:20]:
+    print(r['document_id'], r['n'])"
+```
+
+Table `publicdocs_downloadlog`: `timestamp` (UTC), `document_id`, `outcome` (`ok`, `not_found`, `forbidden`,
+`unsupported_type`, `upstream_error`), `blob`, `upstream_status`, `duration_ms`, `size_bytes`, `referrer`, `ip`.
+
+## 8. Maintenance
+
+| Task | How |
+|---|---|
+| Update | `git pull && docker compose build --pull && docker compose up -d` (migrations run at start). |
+| Logs | `docker compose logs dms-proxy` (JSON-file driver, rotated 5 × 10 MB). Application logs contain document ids and outcomes, never client addresses or credentials. |
+| Purge now | `docker compose exec dms-proxy python manage.py purge_logs` (otherwise automatic, hourly, on regular requests). |
+| Backup | Only `dms_proxy_data` is of interest (statistics). The secret key is regenerated automatically if lost; nothing depends on it. |
+| Rotate API key | Create new key in d.velop, edit `.env`, `docker compose up -d`. |
+| Change theme/logo | Edit `PRIMARY_COLOR` / replace `branding/logo.png`, restart (logo is read per request, colour at start). |
+
+## 9. Troubleshooting
+
+| Symptom | Likely cause |
+|---|---|
+| Container exits immediately | Message from `manage.py check` or settings validation: `docker compose logs`. |
+| All requests 503, log shows `DMS login failed: HTTP 401` | API key wrong/revoked, or technical user locked. |
+| `DMS login failed: ConnectError` | DMS unreachable from the container, or internal CA missing (`DMS_CA_BUNDLE`). |
+| Known document gives 404 page, log row `forbidden` | Technical user lacks read (or export-original) right on it. |
+| Log row `unsupported_type` | Original is not a PDF and no PDF rendition exists; widen `ALLOWED_CONTENT_TYPES` only deliberately. |
+| 429 for many users of one site | They share a NAT address → raise `RATE_LIMIT_PER_IP`; or `TRUSTED_PROXY_COUNT` is wrong (all clients look like the proxy). |
+| 400 "Ungültige Anfrage" for old links | Id does not match `DOCUMENT_ID_PATTERN`. |
+| Status page 404 | `STATUS_PASSWORD` is empty. |

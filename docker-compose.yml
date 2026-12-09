@@ -1,0 +1,57 @@
+# ==============================================================================
+# Public document proxy for d.velop documents
+# ==============================================================================
+# Quick start:
+#   cp .env.example .env      # then edit .env (DMS_API_KEY, ALLOWED_HOSTS, ...)
+#   docker compose up -d --build
+# All configuration lives in .env; this file normally needs no changes.
+# See README.md and docs/operations.md.
+
+services:
+  dms-proxy:
+    build:
+      context: ./app
+    image: jade/dms-public-proxy:latest
+    container_name: dms_public_proxy
+    env_file:
+      - .env
+    environment:
+      # Fixed by the image layout; not meant to be changed.
+      SECRET_KEY_FILE: /secrets/django_secret_key
+      DATABASE_PATH: /data/db.sqlite3
+    ports:
+      # BIND_ADDRESS and HTTP_PORT come from .env (defaults: loopback only, port 8000).
+      # A reverse proxy on the same host (or in Docker, see
+      # docker-compose.override.yml.example) terminates TLS.
+      - "${BIND_ADDRESS:-127.0.0.1}:${HTTP_PORT:-8000}:8000"
+    volumes:
+      - data:/data                      # SQLite database (statistics log)
+      - secrets:/secrets                # generated Django secret key
+      - ./branding:/branding:ro         # logo.png / logo.svg ... (read-only)
+    restart: unless-stopped
+    # Hardening: nothing but /data and /secrets (and tmpfs) is writable.
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+      - /dev/shm:size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 256M
+          pids: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  data:
+    name: dms_proxy_data
+  secrets:
+    name: dms_proxy_secrets

@@ -1,0 +1,95 @@
+{% extends "publicdocs/base.html" %}
+{% block title %}Status | {{ site_name }}{% endblock %}
+{% block content %}
+<h1 class="h3 mb-4">Service status</h1>
+
+<div class="row g-3 mb-4">
+  <div class="col-sm-6 col-lg-3">
+    <div class="card h-100"><div class="card-body">
+      <div class="text-body-secondary small">Downloads today</div>
+      <div class="display-6 app-title">{{ stats.today }}</div>
+      <div class="small text-body-secondary">yesterday: {{ stats.yesterday }}</div>
+    </div></div>
+  </div>
+  <div class="col-sm-6 col-lg-3">
+    <div class="card h-100"><div class="card-body">
+      <div class="text-body-secondary small">Average per day ({{ stats.window_days }} d)</div>
+      <div class="display-6 app-title">{{ stats.average_per_day }}</div>
+      <div class="small text-body-secondary">{{ stats.delivered_in_window }} delivered in window</div>
+    </div></div>
+  </div>
+  <div class="col-sm-6 col-lg-3">
+    <div class="card h-100"><div class="card-body">
+      <div class="text-body-secondary small">Success rate (24 h)</div>
+      <div class="display-6 {% if stats.success_rate_24h is None %}text-body-secondary{% else %}app-title{% endif %}">
+        {% if stats.success_rate_24h is None %}–{% else %}{{ stats.success_rate_24h }} %{% endif %}
+      </div>
+      <div class="small text-body-secondary">{{ stats.last_24h.delivered }} of {{ stats.last_24h.total }} requests delivered</div>
+    </div></div>
+  </div>
+  <div class="col-sm-6 col-lg-3">
+    <div class="card h-100"><div class="card-body">
+      <div class="text-body-secondary small">DMS errors (24 h)</div>
+      <div class="display-6 {% if stats.last_24h.errors %}text-danger{% else %}text-body{% endif %}">{{ stats.last_24h.errors }}</div>
+      <div class="small text-body-secondary">not available: {{ stats.last_24h.unavailable }}</div>
+    </div></div>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card mb-3">
+      <div class="card-header">Delivered documents per day</div>
+      <table class="table table-sm align-middle mb-0">
+        <tbody>
+        {% for row in stats.daily %}
+          <tr>
+            <td class="ps-3 text-nowrap">{{ row.day|date:"D d.m.Y" }}</td>
+            <td class="w-100"><progress class="daily" value="{{ row.count }}" max="{{ stats.daily_max }}"></progress></td>
+            <td class="pe-3 text-end">{{ row.count }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card mb-3">
+      <div class="card-header">Most requested documents ({{ stats.window_days }} d)</div>
+      <table class="table table-sm mb-0">
+        <tbody>
+        {% for doc in stats.top_documents %}
+          <tr><td class="ps-3 font-monospace">{{ doc.document_id }}</td><td class="pe-3 text-end">{{ doc.count }}</td></tr>
+        {% empty %}
+          <tr><td class="ps-3 text-body-secondary">No data yet</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <div class="card-header">System</div>
+      <ul class="list-group list-group-flush small">
+        <li class="list-group-item d-flex justify-content-between"><span>DMS</span><span class="font-monospace">{{ dms_url }}</span></li>
+        <li class="list-group-item d-flex justify-content-between"><span>DMS session</span>
+          <span>{% if dms.session_active %}active{% else %}none (created on next request){% endif %}</span></li>
+        <li class="list-group-item d-flex justify-content-between"><span>Last successful DMS login</span>
+          <span>{% if dms.last_login_ok %}{{ dms.last_login_ok|date:"d.m.Y H:i:s" }}{% else %}–{% endif %}</span></li>
+        {% if dms.last_login_error %}
+        <li class="list-group-item text-danger">Last login error: {{ dms.last_login_error.0|date:"d.m.Y H:i:s" }} – {{ dms.last_login_error.1 }}</li>
+        {% endif %}
+        <li class="list-group-item d-flex justify-content-between"><span>Last delivery</span>
+          <span>{% if stats.last_ok %}{{ stats.last_ok|date:"d.m.Y H:i:s" }}{% else %}–{% endif %}</span></li>
+        <li class="list-group-item d-flex justify-content-between"><span>Last DMS error (logged)</span>
+          <span>{% if stats.last_error %}{{ stats.last_error|date:"d.m.Y H:i:s" }}{% else %}–{% endif %}</span></li>
+        <li class="list-group-item d-flex justify-content-between"><span>Log entries</span>
+          <span>{{ stats.log_rows }} (retention {{ stats.retention_days }} d)</span></li>
+        <li class="list-group-item d-flex justify-content-between"><span>Oldest entry</span>
+          <span>{% if stats.oldest_entry %}{{ stats.oldest_entry|date:"d.m.Y" }}{% else %}–{% endif %}</span></li>
+      </ul>
+    </div>
+  </div>
+</div>
+<p class="small text-body-secondary mt-3">Generated {{ stats.now|date:"d.m.Y H:i:s" }}. Only requests that reached the DMS are counted.</p>
+{% endblock %}

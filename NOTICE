@@ -1,0 +1,13 @@
+d.velop public document proxy
+Copyright 2026 David Kleinhans, Jade University of Applied Sciences (Jade Hochschule)
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party components distributed with this repository:
+
+- Bootstrap v5.3.8 (CSS), Copyright 2011-2025 The Bootstrap Authors, MIT License.
+  Located in app/publicdocs/static/publicdocs/vendor/bootstrap/ together with its licence text.
+
+Python dependencies (Django, gunicorn, httpx, WhiteNoise, django-ratelimit and their dependencies)
+are not distributed in this repository; they are installed at image build time from
+app/requirements.txt and remain under their own licences.

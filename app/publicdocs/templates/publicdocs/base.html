@@ -1,0 +1,35 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{% block title %}{{ site_name }}{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'publicdocs/vendor/bootstrap/bootstrap.min.css' %}">
+  <link rel="stylesheet" href="{{ theme_url }}">
+  <link rel="stylesheet" href="{% static 'publicdocs/app.css' %}">
+</head>
+<body class="d-flex flex-column min-vh-100 bg-body-tertiary">
+  <header class="app-header bg-white">
+    <div class="container d-flex align-items-center gap-3 py-3">
+      {% if has_logo %}<img src="{{ logo_url }}" alt="" class="app-logo">{% endif %}
+      <span class="fs-4 fw-semibold app-title">{{ site_name }}</span>
+    </div>
+  </header>
+
+  <main class="container flex-grow-1 py-5">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="border-top bg-white py-3 small text-body-secondary">
+    <div class="container d-flex flex-wrap gap-3 justify-content-between">
+      <span>{{ institution_name }}</span>
+      <span class="d-flex gap-3">
+        {% if contact_email %}<a href="mailto:{{ contact_email }}">{{ contact_email }}</a>{% endif %}
+        {% if imprint_url %}<a href="{{ imprint_url }}">{{ imprint_label }}</a>{% endif %}
+        {% if privacy_url %}<a href="{{ privacy_url }}">{{ privacy_label }}</a>{% endif %}
+      </span>
+    </div>
+  </footer>
+</body>
+</html>

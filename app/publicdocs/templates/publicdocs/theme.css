@@ -1,0 +1,30 @@
+/* Generated from PRIMARY_COLOR; see publicdocs/theme.py */
+:root,
+[data-bs-theme="light"] {
+  --bs-primary: {{ primary }};
+  --bs-primary-rgb: {{ primary_rgb }};
+  --bs-primary-text-emphasis: {{ emphasis }};
+  --bs-primary-bg-subtle: {{ subtle_bg }};
+  --bs-primary-border-subtle: {{ subtle_border }};
+  --bs-link-color: {{ link }};
+  --bs-link-color-rgb: {{ primary_rgb }};
+  --bs-link-hover-color: {{ link_hover }};
+}
+
+.btn-primary {
+  --bs-btn-color: {{ on_primary }};
+  --bs-btn-bg: {{ primary }};
+  --bs-btn-border-color: {{ primary }};
+  --bs-btn-hover-color: {{ on_primary }};
+  --bs-btn-hover-bg: {{ hover }};
+  --bs-btn-hover-border-color: {{ hover }};
+  --bs-btn-focus-shadow-rgb: {{ primary_rgb }};
+  --bs-btn-active-color: {{ on_primary }};
+  --bs-btn-active-bg: {{ active }};
+  --bs-btn-active-border-color: {{ active }};
+  --bs-btn-disabled-bg: {{ primary }};
+  --bs-btn-disabled-border-color: {{ primary }};
+}
+
+a { color: {{ link }}; }
+a:hover { color: {{ link_hover }}; }

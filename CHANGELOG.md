@@ -1,0 +1,22 @@
+# Changelog
+
+## 1.0.0 – unreleased
+
+- Security hardening after review: status page only over HTTPS (403 without challenge otherwise, `STATUS_ALLOW_HTTP` for
+  tests), password ≥ 16 characters, lock-out after repeated wrong passwords; per-client limit evaluated before the global
+  one (junk can no longer starve other visitors); `TRUSTED_PROXY_COUNT` defaults to 0, `X-Forwarded-*` entries with ports
+  handled, start-up warning for risky combinations; concurrency and duration caps for downloads; rolling `LOG_MAX_ROWS`
+  with early purge (failed requests are dropped first); IPv6 rate-limit buckets /56 and larger cache; start-up checks for
+  permissive `DOCUMENT_ID_PATTERN`, `ALLOWED_HOSTS=*` and placeholder repository id; real identifiers replaced by placeholders.
+- Added `docs/security-assessment.md`.
+- Single configuration file: `.env` in the project root (template `.env.example`) – used by docker compose for the
+  port mapping (`HTTP_PORT`, `BIND_ADDRESS`) and passed to the container; replaces `env/dms_proxy.env`.
+- Licensed under Apache-2.0 (David Kleinhans, Jade Hochschule); NOTICE added.
+- Referrer is stored in full by default (`LOG_REFERRER=full`); `path`, `origin`, `none` remain available.
+- Configurable institution name and footer link labels (`INSTITUTION_NAME`, `IMPRINT_LABEL`, `PRIVACY_LABEL`).
+- GitHub Actions workflow (lint, tests, migration check, pip-audit, image build).
+
+- Initial implementation: `/public/download?Q4=<id>` relay via the d.velop REST API (IdentityProvider API key
+  → session → `b/main/c`, fallback `b/p1/c`), catch-all redirect to the DMS, statistics log with retention,
+  status page, per-IP/global rate limiting, Bootstrap 5.3 pages with configurable colour and logo,
+  hardened Docker image and compose setup, documentation and tests.

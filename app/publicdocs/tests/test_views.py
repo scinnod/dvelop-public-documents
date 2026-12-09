@@ -1,0 +1,458 @@
+import base64
+import tempfile
+from datetime import timedelta
+from io import StringIO
+from pathlib import Path
+
+from django.core.management import call_command
+from django.test import override_settings
+from django.utils import timezone
+
+from publicdocs.models import DownloadLog
+
+from .helpers import PDF, DmsTestCase
+
+DOC = "P000012345"
+URL = "/public/download"
+
+
+def basic(password, user="admin"):
+    return "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
+
+
+class DownloadTests(DmsTestCase):
+    def test_delivers_pdf_like_the_legacy_portal(self):
+        self.fake.add_pdf(DOC, filename="Organigramm-P.PDF")
+        response = self.client.get(URL, {"Q4": DOC})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.get_body(response), PDF)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertEqual(response["Content-Disposition"], 'attachment; filename="Organigramm-P.PDF"')
+        self.assertEqual(response["Content-Length"], str(len(PDF)))
+        self.assertEqual(response["X-Content-Type-Options"], "nosniff")
+        self.assertNotIn("Content-Security-Policy", response)
+
+    def test_trailing_slash_variant_used_by_legacy_links(self):
+        self.fake.add_pdf(DOC)
+        self.assertEqual(self.client.get(URL + "/", {"Q4": DOC}).status_code, 200)
+
+    @override_settings(CONTENT_DISPOSITION="inline")
+    def test_inline_mode(self):
+        self.fake.add_pdf(DOC)
+        self.assertTrue(self.client.get(URL, {"Q4": DOC})["Content-Disposition"].startswith("inline"))
+
+    def test_upstream_secrets_and_headers_are_not_leaked(self):
+        self.fake.add_pdf(DOC)
+        response = self.client.get(URL, {"Q4": DOC})
+        self.assertNotIn("Set-Cookie", response)
+        self.assertNotIn("Authorization", response)
+        self.get_body(response)
+
+    def test_successful_download_is_logged(self):
+        self.fake.add_pdf(DOC)
+        response = self.client.get(
+            URL, {"Q4": DOC}, HTTP_REFERER="https://www.jade-hs.de/seite?x=secret", REMOTE_ADDR="203.0.113.77"
+        )
+        self.get_body(response)
+        row = DownloadLog.objects.get()
+        self.assertEqual((row.document_id, row.outcome, row.blob, row.upstream_status), (DOC, "ok", "main", 200))
+        self.assertEqual(row.referrer, "https://www.jade-hs.de/seite?x=secret")
+        self.assertEqual(row.size_bytes, len(PDF))
+        self.assertEqual(row.ip, "")
+
+    @override_settings(LOG_IP_ENABLED=True, LOG_IPV4_PREFIX=24)
+    def test_masked_ip_is_logged_when_enabled(self):
+        self.fake.add_pdf(DOC)
+        self.get_body(self.client.get(URL, {"Q4": DOC}, REMOTE_ADDR="203.0.113.77"))
+        self.assertEqual(DownloadLog.objects.get().ip, "203.0.113.0")
+
+    def test_unknown_document_shows_404_page_and_is_logged(self):
+        response = self.client.get(URL, {"Q4": "P000000001"})
+        self.assertEqual(response.status_code, 404)
+        self.assertContains(response, "Dokument nicht verfügbar", status_code=404)
+        self.assertEqual(DownloadLog.objects.get().outcome, "not_found")
+
+    def test_forbidden_document_looks_like_unknown_to_the_visitor(self):
+        self.fake.add_status(DOC, "main", 403)
+        self.fake.add_status(DOC, "p1", 403)
+        response = self.client.get(URL, {"Q4": DOC})
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(DownloadLog.objects.get().outcome, "forbidden")
+
+    def test_dms_error_gives_503_with_retry_after(self):
+        self.fake.add_status(DOC, "main", 500)
+        response = self.client.get(URL, {"Q4": DOC})
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response["Retry-After"], "60")
+        self.assertEqual(DownloadLog.objects.get().outcome, "upstream_error")
+
+    def test_dms_login_failure_gives_503(self):
+        self.fake.login_status = 401
+        self.assertEqual(self.client.get(URL, {"Q4": DOC}).status_code, 503)
+
+    def test_non_pdf_is_not_delivered_by_default(self):
+        self.fake.add_other(DOC, "main", "text/html", b"<script>alert(1)</script>")
+        response = self.client.get(URL, {"Q4": DOC})
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(DownloadLog.objects.get().outcome, "unsupported_type")
+
+    def test_only_get_is_allowed(self):
+        response = self.client.post(URL, {"Q4": DOC})
+        self.assertEqual(response.status_code, 405)
+        self.assertEqual(response["Allow"], "GET")
+        self.assertEqual(self.fake.requests, [])
+
+
+class InvalidInputTests(DmsTestCase):
+    def assert_rejected(self, query):
+        response = self.client.get(URL, query)
+        self.assertEqual(response.status_code, 400, query)
+        self.assertEqual(self.fake.requests, [], "DMS must not be contacted for invalid input")
+        self.assertEqual(DownloadLog.objects.count(), 0)
+
+    def test_rejects_malformed_ids(self):
+        for value in [
+            "",
+            "p000015765",
+            "P1",
+            "P00001234500000000000",
+            "../../identityprovider/login",
+            "P000012345/../x",
+            "P000012345?x=1",
+            "P000012345%0d%0aX-Evil:1",
+            "P000012345\n",
+            " P000012345",
+            "P000012345 ",
+            "%00",
+            "P00001234é",
+        ]:
+            self.assert_rejected({"Q4": value})
+
+    def test_rejects_missing_or_repeated_parameter(self):
+        self.assert_rejected({})
+        self.assert_rejected({"id": DOC})
+        self.assert_rejected({"Q4": [DOC, "P000000002"]})
+
+    def test_id_pattern_is_configurable(self):
+        self.fake.add_pdf("12345")
+        with override_settings(DOCUMENT_ID_PATTERN=r"[0-9]{5}"):
+            self.assertEqual(self.client.get(URL, {"Q4": "12345"}).status_code, 200)
+            self.fake.requests.clear()
+            DownloadLog.objects.all().delete()
+            self.assert_rejected({"Q4": DOC})
+
+
+class AllowListTests(DmsTestCase):
+    def test_only_listed_documents_are_served(self):
+        self.fake.add_pdf(DOC)
+        self.fake.add_pdf("P000012346")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "allow.txt")
+            path.write_text("# public documents\nP000012345\n\n")
+            with override_settings(DOCUMENT_ALLOWLIST_FILE=str(path)):
+                self.get_body(self.client.get(URL, {"Q4": DOC}))
+                self.assertEqual(self.client.get(URL, {"Q4": "P000012346"}).status_code, 404)
+                self.assertEqual(len(self.fake.document_requests()), 1)
+
+    def test_missing_list_denies_everything(self):
+        self.fake.add_pdf(DOC)
+        with override_settings(DOCUMENT_ALLOWLIST_FILE="/nonexistent/allow.txt"):
+            self.assertEqual(self.client.get(URL, {"Q4": DOC}).status_code, 404)
+
+
+class RateLimitTests(DmsTestCase):
+    @override_settings(RATE_LIMIT_PER_IP="3/d", TRUSTED_PROXY_COUNT=1)
+    def test_limit_is_per_client_address_behind_the_proxy(self):
+        self.fake.add_pdf(DOC)
+        for _ in range(3):
+            self.get_body(self.client.get(URL, {"Q4": DOC}, HTTP_X_FORWARDED_FOR="198.51.100.1"))
+        limited = self.client.get(URL, {"Q4": DOC}, HTTP_X_FORWARDED_FOR="198.51.100.1")
+        self.assertEqual(limited.status_code, 429)
+        self.assertEqual(limited["Retry-After"], "60")
+        # A client cannot evade the limit by forging the left side of X-Forwarded-For ...
+        forged = self.client.get(URL, {"Q4": DOC}, HTTP_X_FORWARDED_FOR="9.9.9.9, 198.51.100.1")
+        self.assertEqual(forged.status_code, 429)
+        # ... and other visitors are unaffected.
+        self.get_body(self.client.get(URL, {"Q4": DOC}, HTTP_X_FORWARDED_FOR="198.51.100.2"))
+
+    @override_settings(RATE_LIMIT_PER_IP="1000/d", RATE_LIMIT_GLOBAL="2/d")
+    def test_global_limit_protects_the_dms(self):
+        self.fake.add_pdf(DOC)
+        for ip in ("198.51.100.1", "198.51.100.2"):
+            self.get_body(self.client.get(URL, {"Q4": DOC}, REMOTE_ADDR=ip))
+        self.assertEqual(self.client.get(URL, {"Q4": DOC}, REMOTE_ADDR="198.51.100.3").status_code, 429)
+
+    @override_settings(RATE_LIMIT_PER_IP="1/d")
+    def test_rate_limited_requests_are_not_logged(self):
+        self.fake.add_pdf(DOC)
+        self.get_body(self.client.get(URL, {"Q4": DOC}))
+        self.client.get(URL, {"Q4": DOC})
+        self.assertEqual(DownloadLog.objects.count(), 1)
+
+    @override_settings(RATE_LIMIT_PER_IP="5/d", RATE_LIMIT_GLOBAL="5/d")
+    def test_junk_from_one_client_cannot_use_up_the_global_budget(self):
+        self.fake.add_pdf(DOC)
+        for _ in range(50):
+            self.client.get(URL, {"Q4": "junk"}, REMOTE_ADDR="198.51.100.1")
+        self.get_body(self.client.get(URL, {"Q4": DOC}, REMOTE_ADDR="198.51.100.2"))
+
+
+class ConcurrencyTests(DmsTestCase):
+    @override_settings(MAX_CONCURRENT_PER_IP=1)
+    def test_one_client_cannot_hold_many_downloads(self):
+        self.fake.add_pdf(DOC)
+        first = self.client.get(URL, {"Q4": DOC}, REMOTE_ADDR="198.51.100.1")
+        blocked = self.client.get(URL, {"Q4": DOC}, REMOTE_ADDR="198.51.100.1")
+        self.assertEqual((first.status_code, blocked.status_code), (200, 429))
+        self.assertEqual(blocked["Retry-After"], "5")
+        self.get_body(self.client.get(URL, {"Q4": DOC}, REMOTE_ADDR="198.51.100.2"))  # other clients are fine
+        self.get_body(first)  # finishing the first download frees the slot
+        self.get_body(self.client.get(URL, {"Q4": DOC}, REMOTE_ADDR="198.51.100.1"))
+
+    @override_settings(MAX_CONCURRENT_DOWNLOADS=1)
+    def test_total_number_of_downloads_is_capped(self):
+        self.fake.add_pdf(DOC)
+        first = self.client.get(URL, {"Q4": DOC}, REMOTE_ADDR="198.51.100.1")
+        self.assertEqual(self.client.get(URL, {"Q4": DOC}, REMOTE_ADDR="198.51.100.2").status_code, 429)
+        first.close()  # an abandoned download that never started streaming also frees its slot
+        self.get_body(self.client.get(URL, {"Q4": DOC}, REMOTE_ADDR="198.51.100.2"))
+
+    @override_settings(MAX_CONCURRENT_PER_IP=1)
+    def test_slot_is_released_when_the_dms_has_no_document_or_fails(self):
+        self.client.get(URL, {"Q4": "P000099999"})
+        self.fake.add_status(DOC, "main", 500)
+        self.client.get(URL, {"Q4": DOC})
+        self.fake.add_pdf("P000012346")
+        self.get_body(self.client.get(URL, {"Q4": "P000012346"}))
+
+    @override_settings(DOWNLOAD_MAX_SECONDS=-1)
+    def test_transfers_are_cut_off_after_the_time_limit(self):
+        body = b"%PDF" + b"x" * 300_000
+        self.fake.add_pdf(DOC, body=body)
+        received = self.get_body(self.client.get(URL, {"Q4": DOC}))
+        self.assertLess(len(received), len(body))
+        self.get_body(self.client.get(URL, {"Q4": DOC}))  # the slot was given back
+
+
+class PurgeTests(DmsTestCase):
+    def make_old_row(self, days):
+        row = DownloadLog.objects.create(document_id=DOC, outcome="ok")
+        DownloadLog.objects.filter(pk=row.pk).update(timestamp=timezone.now() - timedelta(days=days))
+
+    @override_settings(LOG_RETENTION_DAYS=30)
+    def test_old_rows_are_purged_by_ordinary_requests(self):
+        self.make_old_row(31)
+        self.make_old_row(29)
+        self.fake.add_pdf(DOC)
+        self.get_body(self.client.get(URL, {"Q4": DOC}))
+        self.assertEqual(DownloadLog.objects.count(), 2)  # 29 days old + the new one
+        self.assertFalse(DownloadLog.objects.filter(timestamp__lt=timezone.now() - timedelta(days=30)).exists())
+
+    @override_settings(LOG_RETENTION_DAYS=30)
+    def test_purge_runs_at_most_once_per_interval(self):
+        self.fake.add_pdf(DOC)
+        self.get_body(self.client.get(URL, {"Q4": DOC}))
+        self.make_old_row(100)
+        self.get_body(self.client.get(URL, {"Q4": DOC}))
+        self.assertEqual(DownloadLog.objects.count(), 3)
+
+    @override_settings(LOG_MAX_ROWS=5)
+    def test_row_limit_removes_failed_requests_first_then_the_oldest(self):
+        now = timezone.now()
+        for age, outcome in [
+            (9, "ok"),
+            (8, "not_found"),
+            (7, "ok"),
+            (6, "not_found"),
+            (5, "ok"),
+            (4, "not_found"),
+            (3, "ok"),
+            (2, "not_found"),
+            (1, "ok"),
+        ]:
+            row = DownloadLog.objects.create(document_id=DOC, outcome=outcome)
+            DownloadLog.objects.filter(pk=row.pk).update(timestamp=now - timedelta(days=age))
+        from publicdocs.logbook import purge_old_logs
+
+        purge_old_logs()
+        self.assertEqual(DownloadLog.objects.count(), 5)
+        self.assertFalse(DownloadLog.objects.exclude(outcome="ok").exists())
+
+    @override_settings(LOG_MAX_ROWS=2)
+    def test_row_limit_is_checked_early_after_many_writes(self):
+        from unittest import mock
+
+        from publicdocs import logbook
+
+        self.fake.add_pdf(DOC)
+        with mock.patch.object(logbook, "PURGE_EVERY_N_WRITES", 2):
+            for _ in range(3):
+                self.get_body(self.client.get(URL, {"Q4": DOC}))
+        self.assertEqual(DownloadLog.objects.count(), 2)
+
+    @override_settings(LOG_RETENTION_DAYS=30)
+    def test_management_command(self):
+        self.make_old_row(31)
+        call_command("purge_logs", stdout=StringIO())
+        self.assertEqual(DownloadLog.objects.count(), 0)
+
+
+class RedirectTests(DmsTestCase):
+    def test_unknown_paths_go_to_the_dms_keeping_path_and_query(self):
+        for path in ["/", "/dms/r/123e4567/o2/P000012346", "/public/other", "/identityprovider/login?redirect=%2Fdms"]:
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 302, path)
+            self.assertEqual(response["Location"], "https://dms.example.org" + path)
+        self.assertEqual(self.fake.requests, [])
+
+    def test_cannot_be_abused_as_open_redirect(self):
+        for path in ["//evil.example/x", "/\\evil.example", "/%2F%2Fevil.example"]:
+            location = self.client.get(path)["Location"]
+            self.assertTrue(location.startswith("https://dms.example.org/"), location)
+
+    def test_non_get_keeps_method(self):
+        self.assertEqual(self.client.post("/dms/x")["Location"], "https://dms.example.org/dms/x")
+        self.assertEqual(self.client.post("/dms/x").status_code, 307)
+
+    @override_settings(REDIRECT_PERMANENT=True)
+    def test_permanent_redirect(self):
+        self.assertEqual(self.client.get("/x").status_code, 301)
+
+    def test_unknown_host_is_rejected(self):
+        self.assertEqual(self.client.get("/x", HTTP_HOST="evil.example").status_code, 400)
+
+
+STATUS_PW = "correct-horse-battery-staple"
+
+
+@override_settings(STATUS_PASSWORD=STATUS_PW, TRUSTED_PROXY_COUNT=1)
+class StatusTests(DmsTestCase):
+    def get_status(self, password=None, *, ip="198.51.100.5", proto="https"):
+        extra = {"HTTP_X_FORWARDED_FOR": ip}
+        if proto:
+            extra["HTTP_X_FORWARDED_PROTO"] = proto
+        if password is not None:
+            extra["HTTP_AUTHORIZATION"] = basic(password)
+        return self.client.get("/public/status/", **extra)
+
+    @override_settings(STATUS_PASSWORD="")
+    def test_disabled_without_password(self):
+        self.assertEqual(self.get_status().status_code, 404)
+
+    def test_requires_password(self):
+        challenge = self.get_status()
+        self.assertEqual(challenge.status_code, 401)
+        self.assertIn("Basic", challenge["WWW-Authenticate"])
+        self.assertEqual(self.get_status("wrong").status_code, 401)
+        self.assertEqual(
+            self.client.get(
+                "/public/status/",
+                HTTP_AUTHORIZATION="Basic !!!",
+                HTTP_X_FORWARDED_FOR="198.51.100.5",
+                HTTP_X_FORWARDED_PROTO="https",
+            ).status_code,
+            401,
+        )
+        self.assertEqual(self.get_status(STATUS_PW).status_code, 200)
+
+    def test_plain_http_is_refused_without_asking_for_a_password(self):
+        for proto in (None, "http"):
+            response = self.get_status(proto=proto)
+            self.assertEqual(response.status_code, 403)
+            self.assertNotIn("WWW-Authenticate", response)
+            self.assertEqual(self.get_status(STATUS_PW, proto=proto).status_code, 403)
+
+    @override_settings(TRUSTED_PROXY_COUNT=0)
+    def test_forwarded_proto_is_ignored_without_trusted_proxy(self):
+        self.assertEqual(self.get_status(STATUS_PW).status_code, 403)
+
+    @override_settings(TRUSTED_PROXY_COUNT=1, STATUS_ALLOW_HTTP=True)
+    def test_http_can_be_allowed_for_testing(self):
+        self.assertEqual(self.get_status(STATUS_PW, proto=None).status_code, 200)
+
+    def test_client_cannot_guess_forever_from_one_address(self):
+        for _ in range(11):
+            self.assertEqual(self.get_status("wrong").status_code, 401)
+        self.assertEqual(self.get_status(STATUS_PW).status_code, 429)
+        self.assertEqual(self.get_status(STATUS_PW, ip="198.51.100.77").status_code, 200)
+
+    def test_distributed_guessing_locks_the_page(self):
+        for i in range(31):
+            self.assertEqual(self.get_status("wrong", ip=f"203.0.113.{i}").status_code, 401)
+        self.assertEqual(self.get_status(STATUS_PW, ip="198.51.100.77").status_code, 429)
+
+    def test_statistics(self):
+        now = timezone.now()
+        for doc, outcome, age in [
+            (DOC, "ok", 0),
+            (DOC, "ok", 0),
+            ("P000012346", "ok", 0),
+            (DOC, "ok", 3),
+            (DOC, "upstream_error", 0),
+            (DOC, "not_found", 0),
+        ]:
+            row = DownloadLog.objects.create(document_id=doc, outcome=outcome)
+            DownloadLog.objects.filter(pk=row.pk).update(timestamp=now - timedelta(days=age, seconds=1))
+        from publicdocs.logbook import compute_statistics
+
+        stats = compute_statistics()
+        self.assertEqual(stats["today"], 3)
+        self.assertEqual(stats["last_24h"], {"total": 5, "delivered": 3, "unavailable": 1, "errors": 1})
+        self.assertEqual(stats["success_rate_24h"], 60.0)
+        self.assertEqual(stats["top_documents"][0], {"document_id": DOC, "count": 3})
+        self.assertEqual(stats["delivered_in_window"], 4)
+        response = self.get_status(STATUS_PW)
+        self.assertContains(response, DOC)
+        self.assertEqual(response["Cache-Control"], "no-store")
+
+    def test_empty_database(self):
+        self.assertEqual(self.get_status(STATUS_PW).status_code, 200)
+
+
+class MiscViewTests(DmsTestCase):
+    def test_health(self):
+        response = self.client.get("/public/health")
+        self.assertEqual(response.json(), {"status": "ok"})
+        self.assertEqual(self.fake.requests, [], "health must not depend on the DMS")
+
+    @override_settings(
+        SITE_NAME="Portal X",
+        INSTITUTION_NAME="Institution Y",
+        IMPRINT_URL="https://example.org/imprint",
+        IMPRINT_LABEL="Legal notice",
+        PRIVACY_URL="",
+    )
+    def test_names_and_footer_links_are_configurable(self):
+        html = self.client.get("/public/download", {"Q4": "bad"}).content.decode()
+        self.assertIn("Invalid request | Portal X</title>", html)
+        self.assertIn("Institution Y", html)
+        self.assertIn('<a href="https://example.org/imprint">Legal notice</a>', html)
+        self.assertNotIn("Datenschutz", html)
+
+    def test_theme_uses_configured_color_with_readable_text(self):
+        with override_settings(PRIMARY_COLOR="#00a550"):
+            css = self.client.get("/public/theme.css").content.decode()
+        self.assertIn("--bs-primary: #00a550;", css)
+        with override_settings(PRIMARY_COLOR="#ffd800"):
+            self.assertIn("--bs-btn-color: #000000;", self.client.get("/public/theme.css").content.decode())
+
+    def test_logo_absent_then_present(self):
+        with override_settings(LOGO_PATH="/nonexistent/logo.png"):
+            self.assertEqual(self.client.get("/public/logo").status_code, 404)
+            self.assertNotContains(self.client.get("/public/status/"), "<img", status_code=404)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "logo.svg")
+            path.write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
+            with override_settings(LOGO_PATH=str(path)):
+                response = self.client.get("/public/logo")
+                self.assertEqual(response["Content-Type"], "image/svg+xml")
+                self.assertIn("sandbox", response["Content-Security-Policy"])
+                self.assertContains(self.client.get("/public/status/"), 'src="/public/logo"', status_code=404)
+
+    def test_pages_carry_security_headers_and_local_assets_only(self):
+        response = self.client.get("/public/status/")
+        self.assertIn("default-src 'none'", response["Content-Security-Policy"])
+        self.assertEqual(response["X-Frame-Options"], "DENY")
+        html = response.content.decode()
+        self.assertIn("/public/static/publicdocs/vendor/bootstrap/bootstrap.min.css", html)
+        self.assertNotIn("cdn", html.lower())

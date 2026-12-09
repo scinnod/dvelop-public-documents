@@ -1,0 +1,18 @@
+{% extends "publicdocs/base.html" %}
+{% block title %}{{ code }} – {{ title_en }} | {{ site_name }}{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-8">
+    <div class="card shadow-sm">
+      <div class="card-body p-4 p-md-5">
+        <p class="display-4 fw-bold app-title mb-3">{{ code }}</p>
+        <h1 class="h3">{{ title_de }}</h1>
+        <p class="lead">{{ text_de }}</p>
+        <hr>
+        <h2 class="h5 text-body-secondary">{{ title_en }}</h2>
+        <p class="text-body-secondary mb-0">{{ text_en }}</p>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

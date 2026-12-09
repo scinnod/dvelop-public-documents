@@ -1,0 +1,134 @@
+# Development guide
+
+## Layout
+
+```
+.
+├── docker-compose.yml                 volumes, hardening, env file
+├── docker-compose.override.yml.example   join an existing proxy network
+├── .env.example                       the one configuration file (copy to .env; Jade values)
+├── branding/                          read-only mount: logo, optional allow-list / CA file
+├── docs/                              this documentation
+└── app/
+    ├── Dockerfile  entrypoint.sh  healthcheck.py
+    ├── requirements.in / .txt         direct deps / fully pinned, hashed lock file
+    ├── requirements-dev.txt           ruff, pip-audit
+    ├── pyproject.toml                 ruff configuration
+    ├── config/                        settings (env driven), urls, wsgi, test_settings
+    └── publicdocs/
+        ├── dms.py          d.velop client: login/session cache, blob download, error mapping
+        ├── views.py        download, status, health, logo, theme.css, catch-all redirect, error pages
+        ├── downloads.py    caps on concurrent downloads and download duration
+        ├── logbook.py      writing/purging (retention + rolling row limit) the log, statistics for the status page
+        ├── netutils.py     client IP from X-Forwarded-For, IP masking, Referer handling
+        ├── theme.py        colour palette from PRIMARY_COLOR
+        ├── models.py       DownloadLog (the only table)
+        ├── middleware.py   Host header validation
+        ├── apps.py         start-up configuration checks (manage.py check)
+        ├── templates/ static/   Bootstrap 5.3 (vendored), app.css, templates
+        └── tests/          see below
+```
+
+## Request flow (`/public/download?Q4=<id>`)
+
+1. Only `GET`; per-client `django-ratelimit` counter (client IP from `netutils.client_ip`).
+2. `Q4` exactly once and a *full* match of `DOCUMENT_ID_PATTERN` → else 400, **no DMS call, no DB row**.
+3. Optional allow-list; then the global counter (only valid, not-yet-limited requests count) and the download slot (`downloads.gate`).
+4. `DmsClient.fetch(id)`: ensures a session (API key → `GET /identityprovider/login` → `authSessionId`, cached until shortly
+   before `expire`; one re-login on 401/redirect), then tries the blobs of `DMS_BLOB_ORDER`
+   (`/dms/r/<repo>/o2/<id>/v/current/b/<main|p1>/c`). First blob with 200 **and** an allowed content type wins.
+   403/404 → next blob; other statuses or network errors → `UpstreamUnavailable`.
+5. Outcome → one `DownloadLog` row (+ hourly opportunistic purge) → response: stream (`DocumentStream` is the iterator;
+   Django closes the upstream response), 404 page (not found / forbidden / unsupported) or 503 page.
+
+Everything else is the catch-all redirect in `urls.py` (must stay the last pattern).
+
+## Local setup
+
+```bash
+python3 -m venv .venv                  # a .venv already exists in the project directory
+.venv/bin/pip install -r app/requirements.txt -r app/requirements-dev.txt
+```
+
+Run against a real or fake DMS without Docker (DEBUG allows http and creates a throw-away secret key):
+
+```bash
+cd app
+set -a; . ../.env; set +a                         # or export the variables by hand
+export DEBUG=true ALLOWED_HOSTS=localhost,127.0.0.1 DATABASE_PATH=/tmp/dms_proxy.sqlite3 LOGO_PATH=./logo.png
+../.venv/bin/python manage.py migrate
+../.venv/bin/python manage.py runserver 127.0.0.1:8000
+```
+
+## Tests and quality gates
+
+```bash
+cd app
+../.venv/bin/python manage.py test --settings=config.test_settings     # all tests (~0.2 s, no network)
+../.venv/bin/ruff check . && ../.venv/bin/ruff format --check .
+../.venv/bin/pip-audit -r requirements.txt --disable-pip                # known vulnerabilities
+```
+
+`config/test_settings.py` pins every relevant environment variable, so tests do not depend on the shell.
+The same checks (plus a missing-migration check and an image build) run on GitHub for every push and pull request:
+`.github/workflows/ci.yml`.
+The DMS is replaced by `publicdocs/tests/helpers.py::FakeDms` (an `httpx.MockTransport`), which models the
+IdentityProvider login, session validation, `main`/`p1` blobs and error statuses. What is covered:
+
+| File | Covers |
+|---|---|
+| `test_dms.py` | login (API key / basic), session reuse, renewal, forced re-login, login back-off, main→p1 fallback, 403/404/5xx/network mapping, content-type filtering, file-name sanitising |
+| `test_views.py` | delivery headers, logging (+IP masking, referrer), invalid/manipulated ids, allow-list, per-IP and global rate limit incl. forged `X-Forwarded-For` and junk-flood fairness, concurrency/duration caps, retention and rolling row-limit purge, redirects (query, open-redirect attempts, methods), status page (HTTPS-only, password, lock-out) and statistics, health, theme colour, logo, security headers |
+| `test_checks.py` | start-up configuration checks (password length, placeholder, `*` host, permissive id pattern, proxy warning) |
+| `test_netutils.py` | trusted-proxy IP selection and `X-Forwarded-Proto`, masking, referrer modes (full/path/origin/none) |
+
+When you change behaviour, add a test next to the closest existing one; keep the DMS fake in sync with what
+the real API does (see `docs/security.md` before relaxing any validation).
+
+## Dependencies
+
+`requirements.in` lists direct dependencies; `requirements.txt` is the hashed lock file used by the Docker build
+(`pip install --require-hashes`). Regenerate after changing the `.in` file or to upgrade:
+
+```bash
+.venv/bin/pip install pip-tools
+.venv/bin/pip-compile --generate-hashes --strip-extras --upgrade -o app/requirements.txt app/requirements.in
+```
+
+Then run tests and `pip-audit`, rebuild the image.
+
+Support horizons (check again at <https://www.djangoproject.com/download/> and <https://www.debian.org/releases/>):
+
+| Component | Version | Security fixes until |
+|---|---|---|
+| Django | 6.1 (non-LTS, pinned `<6.2` in `requirements.in`) | December 2027 |
+| Django | 6.2 LTS (planned April 2027) | April 2030 – **upgrade target**: raise the pin to `<6.3`, run tests |
+| Base image | Debian 13 "trixie" (`python:3.13-slim-trixie`) | August 2028 (LTS June 2030) |
+
+## Design decisions
+
+- **Django, but stripped down.** A plain WSGI micro-framework would also do, Django was chosen for its security
+  track record (host validation, CSP middleware, template auto-escaping, clickjacking/nosniff headers), the ORM +
+  migrations for the log table, a good test client, and because the maintainers know it. Auth, sessions, admin,
+  CSRF and messages are deliberately not installed.
+- **SQLite** (WAL) in a volume is sufficient for the expected load (one short insert per download). To use PostgreSQL,
+  change `DATABASES` and add a driver to the requirements.
+- **One gunicorn worker, many threads.** DMS session cache, login back-off and rate-limit counters live in process
+  memory (`LocMemCache`). More workers would multiply the rate limits and logins. Downloads are I/O bound, so threads
+  scale well enough. If you must scale out, use a shared cache (Redis) for `django-ratelimit` first.
+- **Streaming relay**, no temporary files: memory use is independent of document size.
+- **Fixed URL structure.** All service-owned paths live under `/public/`; the DMS owns everything else, so the
+  catch-all redirect never shadows a service path (it must stay the last pattern in `config/urls.py`).
+- **Statistics log contains only requests that reached the DMS.** Invalid and rate-limited requests are only
+  visible in the container log; this keeps the database immune to flooding.
+- **Static files:** Bootstrap 5.3.8 CSS is vendored in `publicdocs/static/publicdocs/vendor/bootstrap` (MIT licence file
+  included; the source-map comment was removed so that `collectstatic` succeeds). The theme colour is generated by
+  `/public/theme.css` from `PRIMARY_COLOR`, so no inline styles are needed and the CSP stays strict.
+
+## Extending
+
+- **Another public path:** add a view in `views.py` and a `path()` *before* the catch-all in `config/urls.py`.
+- **Different DMS blob / metadata:** extend `DmsClient` (`_blob_url`, `fetch`) and the fake in `tests/helpers.py`.
+- **More statistics:** add aggregates in `logbook.compute_statistics` and render them in `status.html`.
+- **Schema changes:** edit `models.py`, `python manage.py makemigrations publicdocs`, commit the migration.
+- **Texts:** error texts (German/English) are in `views.ERROR_TEXTS`; the footer labels in `base.html`.
