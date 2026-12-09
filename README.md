@@ -16,6 +16,10 @@ path to the DMS web client.
 | Runtime | one hardened Docker container (non-root, read-only file system, no capabilities) |
 | Behind | a TLS-terminating reverse proxy (e.g. Nginx Proxy Manager) |
 
+Source code and issue tracker: <https://github.com/scinnod/dvelop-public-documents>
+
+[![CI](https://github.com/scinnod/dvelop-public-documents/actions/workflows/ci.yml/badge.svg)](https://github.com/scinnod/dvelop-public-documents/actions/workflows/ci.yml)
+
 > **Trademark notice:** d.velop is a trademark of d.velop AG. This is an independent, community project for the
 > d.velop DMS REST API. It is not affiliated with, endorsed by or supported by d.velop AG.
 
@@ -32,8 +36,8 @@ path to the DMS web client.
 | `GET /public/health` | Liveness probe for Docker |
 | anything else | redirect to `REDIRECT_BASE_URL` (`https://dms.jade-hs.de`) keeping path and query |
 
-Per request that reaches the DMS one row is stored: time, document id, outcome, blob, DMS status/time, size, full referrer
-(reduced), optional masked IP. Rows older than `LOG_RETENTION_DAYS` are purged automatically on ordinary requests.
+Per request that reaches the DMS one row is stored: time, document id, outcome, blob, DMS status/time, size, referrer (full by default,
+configurable), optional masked IP. Rows older than `LOG_RETENTION_DAYS` are purged automatically on ordinary requests.
 
 ## Quick start
 

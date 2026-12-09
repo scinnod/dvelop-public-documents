@@ -17,4 +17,5 @@ def branding(request):
         "privacy_url": settings.PRIVACY_URL,
         "privacy_label": settings.PRIVACY_LABEL,
         "contact_email": settings.CONTACT_EMAIL,
+        "source_url": settings.SOURCE_URL,
     }

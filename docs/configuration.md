@@ -89,6 +89,7 @@ Note that a full referrer URL can contain query parameters of the referring page
 | `IMPRINT_URL`, `IMPRINT_LABEL` | Footer link to the imprint (shown only if the URL is set) and its text. | –, `Impressum` |
 | `PRIVACY_URL`, `PRIVACY_LABEL` | Footer link to the privacy notice and its text. | –, `Datenschutz` |
 | `CONTACT_EMAIL` | Optional contact address in the footer. | – |
+| `SOURCE_URL` | Link to the source code, shown in the footer of every page (including the status page). Empty hides it; forks can point to their own repository. | `https://github.com/scinnod/dvelop-public-documents` |
 
 The error page texts (German and English) are not configurable via the environment; see `views.ERROR_TEXTS`.
 

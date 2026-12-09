@@ -151,6 +151,8 @@ IMPRINT_LABEL = env_str("IMPRINT_LABEL", "Impressum")
 PRIVACY_URL = env_str("PRIVACY_URL")
 PRIVACY_LABEL = env_str("PRIVACY_LABEL", "Datenschutz")
 CONTACT_EMAIL = env_str("CONTACT_EMAIL")
+# Link to the source code in the page footer (Apache-2.0 project); empty hides it, forks can point to their own.
+SOURCE_URL = env_str("SOURCE_URL", "https://github.com/scinnod/dvelop-public-documents")
 
 # --- d.velop DMS connection ------------------------------------------------
 DMS_BASE_URL = env_str("DMS_BASE_URL", required=True).rstrip("/")

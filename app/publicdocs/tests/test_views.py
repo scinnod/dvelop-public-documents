@@ -429,6 +429,14 @@ class MiscViewTests(DmsTestCase):
         self.assertIn('<a href="https://example.org/imprint">Legal notice</a>', html)
         self.assertNotIn("Datenschutz", html)
 
+    def test_footer_links_to_the_source_repository(self):
+        html = self.client.get("/public/download", {"Q4": "bad"}).content.decode()
+        self.assertIn('href="https://github.com/scinnod/dvelop-public-documents"', html)
+        with override_settings(SOURCE_URL=""):
+            self.assertNotIn(
+                "dvelop-public-documents", self.client.get("/public/download", {"Q4": "bad"}).content.decode()
+            )
+
     def test_theme_uses_configured_color_with_readable_text(self):
         with override_settings(PRIMARY_COLOR="#00a550"):
             css = self.client.get("/public/theme.css").content.decode()

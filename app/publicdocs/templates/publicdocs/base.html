@@ -30,6 +30,11 @@
         {% if privacy_url %}<a href="{{ privacy_url }}">{{ privacy_label }}</a>{% endif %}
       </span>
     </div>
+    {% if source_url %}
+    <div class="container mt-2 text-body-secondary">
+      Powered by <a href="{{ source_url }}" rel="noopener">dvelop-public-documents</a> (open source, Apache-2.0)
+    </div>
+    {% endif %}
   </footer>
 </body>
 </html>
