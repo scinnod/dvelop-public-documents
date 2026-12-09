@@ -59,8 +59,7 @@ volume `dvelop_public_documents_data`. Details, reverse proxy settings and the c
 |---|---|
 | [docs/operations.md](docs/operations.md) | DMS preparation (technical user, API key), deployment, reverse proxy, cut-over, status page, maintenance, troubleshooting |
 | [docs/configuration.md](docs/configuration.md) | every environment variable |
-| [docs/security.md](docs/security.md) | threat model, controls, known limits, GDPR notes |
-| [docs/security-assessment.md](docs/security-assessment.md) | feature list and security assessment for IT operations (English) |
+| [docs/security.md](docs/security.md) | features, architecture, controls, residual risks, GDPR notes and deployment checklist (English, for IT operations) |
 | [docs/development.md](docs/development.md) | code layout, request flow, tests, dependency management, design decisions |
 | [CHANGELOG.md](CHANGELOG.md) | changes |
 

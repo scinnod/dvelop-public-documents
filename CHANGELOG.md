@@ -8,7 +8,7 @@
   handled, start-up warning for risky combinations; concurrency and duration caps for downloads; rolling `LOG_MAX_ROWS`
   with early purge (failed requests are dropped first); IPv6 rate-limit buckets /56 and larger cache; start-up checks for
   permissive `DOCUMENT_ID_PATTERN`, `ALLOWED_HOSTS=*` and placeholder repository id; real identifiers replaced by placeholders.
-- Added `docs/security-assessment.md`.
+- Added `docs/security.md`: feature list, architecture, controls, residual risks and deployment checklist.
 - Source link in the page footer (`SOURCE_URL`), README and NOTICE; repository moved to github.com/scinnod/dvelop-public-documents.
 - Project renamed to `dvelop-public-documents` (image, container, service and volume names, user agent); trademark notice added.
 - Single configuration file: `.env` in the project root (template `.env.example`) – used by docker compose for the

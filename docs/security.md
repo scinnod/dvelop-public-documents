@@ -1,45 +1,102 @@
-# Security notes
+# Security and feature overview
 
-## Threat model in one paragraph
+Audience: IT operations and security reviewers who are asked to host this service, and developers before they relax
+any validation. Scope: the code in this repository as of the version in `CHANGELOG.md`. See also `docs/operations.md`
+(deployment) and `docs/configuration.md` (all settings).
 
-The service is reachable by anyone on the internet and uses a privileged technical DMS account on their
-behalf. The risks are therefore: (1) exposing documents that were never meant to be public, (2) being abused
-to attack or overload the DMS, (3) abuse of the service itself (injection, SSRF, open redirect), (4) leaking
-personal data through the statistics log, and (5) supply-chain / container weaknesses.
+## 1. Purpose and scope
 
-## Controls
+The service lets anonymous visitors download selected d.velop DMS documents through stable links
+(`/public/download?Q4=<document id>`). It replaces a discontinued SOAP-based tool. It talks to the DMS only via the
+documented REST API, with one technical user. It has no user accounts, no sessions and no write access to the DMS.
 
-| Risk | Control |
+## 2. Features
+
+| Area | Behaviour |
 |---|---|
-| Exposure of non-public documents | **Primary control is outside the code:** the technical user may only read public documents (d.3 permissions). Sequential ids such as `P000012345` can be enumerated, so assume every readable document is public. Optional second layer: `DOCUMENT_ALLOWLIST_FILE` (fails closed). Only content types in `ALLOWED_CONTENT_TYPES` (default PDF) are delivered. |
-| Manipulated URLs / injection | `Q4` must occur exactly once and match `DOCUMENT_ID_PATTERN` with a *full* match (no trailing newline tricks, ≤ 64 chars); only then is it placed into the DMS URL (additionally percent-quoted). The DMS host, repository id and path template are fixed by configuration, so there is no SSRF primitive; redirects from the DMS are never followed. |
-| Open redirect | Redirect target = configured base URL + the request path/query; the host can not be influenced. Protocol-relative paths (`//evil`) stay on the DMS host (tested). A start-up check rejects a redirect host that equals one of `ALLOWED_HOSTS` (redirect loop). |
-| Overload / abuse | Per-client rate limit (counts every request) and a global limit (counts only valid, not already limited requests, so one client cannot exhaust it with junk); HTTP 429 with `Retry-After`; caps on concurrent downloads (total and per client) and on the duration of one download; DMS timeouts; streaming (no buffering of documents in memory); failed DMS logins are not retried more than once per 5 s; capped container resources. Counters live in memory with a large `MAX_ENTRIES` so that many distinct addresses cannot evict them. |
-| Client address spoofing | `X-Forwarded-For` / `X-Forwarded-Proto` are evaluated from the right with the configured number of trusted proxies; entries further left are ignored (tested). `TRUSTED_PROXY_COUNT` defaults to the fail-safe `0`; a start-up warning is shown when it is `>0` while the port is published beyond localhost. **The container port must not be reachable around the proxy.** |
-| Content-type confusion / XSS | Only whitelisted types are relayed, `X-Content-Type-Options: nosniff`, file name sanitised and set via Django's `content_disposition_header`. Upstream cookies/headers are not forwarded. Pages are rendered by Django templates (auto-escaping) under a strict CSP (`default-src 'none'; style-src 'self'; img-src 'self'`), `X-Frame-Options: DENY`; Bootstrap is served locally (no third-party requests). An SVG logo is served with a sandboxing CSP. |
-| Information disclosure | A document the technical user may not read is shown exactly like a non-existing one (HTTP 404); the reason is only in the log. The status page is disabled unless `STATUS_PASSWORD` (≥ 16 characters, enforced at start-up) is set, is served only over HTTPS (plain HTTP gets 403 *without* an authentication challenge, so browsers never send the password unencrypted), uses constant-time comparison, is rate limited and locks after repeated wrong passwords (10 per client or 30 in total per 15 minutes). Recommended: additionally restrict the path to the university network at the proxy. Error pages never show upstream messages. Host header is validated against `ALLOWED_HOSTS`. |
-| Privacy (GDPR) | IP addresses are **off by default**; if enabled they are masked (default /24 resp. /48). The Referer is stored as sent (default `LOG_REFERRER=full`, control characters removed, max. 2048 characters) and may therefore contain query parameters of the referring page; `path`, `origin` or `none` reduce this. No user agent, cookies or sessions. Rows are purged after `LOG_RETENTION_DAYS` and the table is capped at `LOG_MAX_ROWS` (rolling; failed requests are dropped first). Application logs contain no client addresses. Document the log in the university's processing register. |
-| Secrets | API key only in `.env` (git-ignored, `chmod 600`) and in the container environment; never logged. Django secret key is generated on first start with mode 0600 in a volume. |
-| Container / supply chain | Multi-stage build; dependencies installed with `--require-hashes` from the committed `requirements.txt`; non-root user (uid 10001); read-only root file system; all capabilities dropped; `no-new-privileges`; PID/memory/CPU limits; slim base image (it still contains `/bin/sh`; the entrypoint is a shell script); gunicorn control socket disabled; code owned by root. |
-| Unused framework surface | No admin, auth, sessions, CSRF or messages apps – the service only handles `GET` and stores no user state. |
+| Download | `GET /public/download?Q4=<id>`: validates the id, fetches `…/dms/r/<repo>/o2/<id>/v/current/b/main/c` (original) and falls back to `…/b/p1/c` (generated PDF), streams the result. Only allowed content types (default `application/pdf`) are delivered. |
+| DMS authentication | API key of the technical user is exchanged at the IdentityProvider for a session id (cached, renewed before expiry, one re-login on rejection, back-off after failed logins). Username/password is supported as an alternative. |
+| Error handling | Invalid id: 400. Unknown, not permitted or non-PDF: 404 (indistinguishable to the visitor). DMS down: 503. Rate limit or concurrency limit: 429. All with bilingual (DE/EN) pages. |
+| Other paths | Redirected to the DMS web client (`REDIRECT_BASE_URL`), keeping path and query. |
+| Statistics log | One row per request that reached the DMS: time, document id, outcome, blob, DMS status, DMS time, size, referrer (configurable detail), masked client IP (optional, off by default). Retention in days plus a rolling row limit. |
+| Status page | `/public/status/`: downloads today/yesterday, daily average, success rate, errors, top documents, DMS session state. Disabled unless a password is set; HTTPS only. |
+| Health | `/public/health` (does not call the DMS). |
+| Appearance | Bootstrap 5.3 served locally, primary colour, logo, names and footer links from the environment. |
+| Operations | One container, one `.env` file, generated secret key, named volumes, read-only mount for branding. |
 
-## Known limits
+## 3. Architecture and trust boundaries
 
-- **Log flooding:** any well-formed id that does not exist creates a `not_found` row (and a DMS request). The rolling
-  `LOG_MAX_ROWS` limit bounds the database size; a sustained flood can still push *old failed* rows (and, beyond the limit,
-  old delivered rows) out of the statistics. Per-client rate limits make this slow for a single source.
-- **Distributed abuse:** a botnet with many addresses can exhaust the global limit (denial of service for the download link)
-  – inherent to any public endpoint; mitigate at the proxy/WAF.
-- A transfer is logged as delivered when it starts, not when it completes; the logged size is the announced size.
+```
+Internet ──TLS──> reverse proxy ──HTTP──> container (gunicorn, 1 worker / 16 threads, Django)
+                                              │  HTTPS, Bearer session id
+                                              └──> d.velop DMS (REST)        SQLite volume (statistics log)
+```
 
-## Residual risks and recommendations
+- The proxy terminates TLS and must set `X-Forwarded-For` and `X-Forwarded-Proto`. The container port must not be
+  reachable around the proxy (published on `127.0.0.1` by default).
+- The only outbound connection is to the single configured DMS host. No user input influences the target host or path template.
+- No inbound secrets other than the status page password; no cookies, sessions, CSRF tokens or user-supplied uploads.
 
-- The service cannot know which documents are "public" – only the technical user's rights can. Review them regularly.
-- Rebuild regularly (`docker compose build --pull`) and run `pip-audit -r app/requirements.txt` (see `docs/development.md`) to pick up security fixes; consider pinning the base image by digest in your registry workflow.
-- Rate limiting is per process. The design uses a single gunicorn worker with threads; if you ever scale to several workers or containers, move the limiter cache to a shared backend (Redis/memcached).
-- A single download is not resumable (no `Range` support) and is not cached by the service.
-- Enable HSTS and a WAF/rate limit at the front proxy if the host is exposed to heavy scanning.
+## 4. Assets and main risks
 
-## Reporting
+| Asset | Main risk | Addressed by |
+|---|---|---|
+| Non-public documents in the DMS | Retrieval via guessed ids | **DMS permissions of the technical user (primary control, outside this code)**; optional allow-list file; strict id format |
+| API key of the technical user | Disclosure | Only in `.env` / container environment, never logged, never in the repository or image |
+| Availability of the DMS | Abuse as amplifier | Per-client and global rate limits, concurrency and duration caps, timeouts |
+| Availability of this service | Slow or numerous clients | Same limits; buffering proxy with send timeout recommended |
+| Personal data in the log | Over-collection | IP off by default and masked; referrer detail configurable; retention and row limit |
+| Status page | Password guessing / sniffing | Disabled by default, ≥ 16 chars, HTTPS only, lock-out, rate limit, optional network restriction |
+
+## 5. Implemented controls (verified by tests unless noted)
+
+- **Input:** `Q4` exactly once, full regex match (default `[A-Z]{1,2}[0-9]{6,12}`, max. 64 chars) before any DMS contact.
+  A start-up check refuses patterns that would admit dots, slashes, `%`, `?`, `#`, spaces, line breaks, backslashes or non-ASCII digits.
+- **URL construction:** fixed host, repository and path template; id percent-quoted; upstream redirects never followed (no SSRF primitive).
+- **Redirect:** target host fixed by configuration; path always begins with `/`; `//host` tricks stay on the DMS host. A redirect loop is rejected at start-up.
+- **Host header:** validated on every request against `ALLOWED_HOSTS` (`*` is rejected).
+- **Rate limiting:** per client (IPv6 per /56) and global; global counts only valid, non-limited requests. Client address from the right-most trusted `X-Forwarded-For` entry; entries with ports are handled; fail-safe default of no trusted proxy.
+- **Concurrency:** caps on total and per-client simultaneous downloads and on one download's duration; slots are always released.
+- **Output:** relayed type is the validated allow-listed value (not the raw upstream header), `nosniff`, sanitised file name, upstream headers/cookies not forwarded.
+- **Pages:** Django auto-escaping, no `|safe`, CSP `default-src 'none'; style-src 'self'; img-src 'self'`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`, no third-party requests; SVG logo served sandboxed.
+- **Status page:** see above; constant-time password comparison; `Cache-Control: no-store`.
+- **Privacy (GDPR):** IP addresses are not stored by default; if enabled they are masked (default /24 for IPv4, /48 for IPv6).
+  The `Referer` is stored as sent by default (`LOG_REFERRER=full`, control characters removed, max. 2048 characters) and can
+  therefore contain query parameters of the referring page; `path`, `origin` or `none` reduce this. No user agent, cookies or
+  sessions are stored. Rows are deleted after `LOG_RETENTION_DAYS` and the table is capped at `LOG_MAX_ROWS`. Application
+  logs contain no client addresses. Document the log in the organisation's processing register.
+- **Secrets:** `.env` git-ignored; secret key generated with `secrets` under `umask 077` on first start; not part of the image.
+- **Container:** multi-stage build, hash-pinned dependencies (`--require-hashes --only-binary`), non-root uid 10001, read-only root file system, all capabilities dropped, `no-new-privileges`, CPU/memory/PID limits, gunicorn control socket disabled, rotated logs (not tested automatically).
+- **Supply chain:** CI runs lint, tests, migration check, `pip-audit` and an image build on every push (`.github/workflows/ci.yml`).
+- **Attack surface:** no admin, authentication, sessions, CSRF or messages apps; only `GET` is accepted on application paths.
+
+## 6. Residual risks and limits
+
+1. **Public means public:** every document the technical user may read is retrievable by anyone who guesses its id. Keep the user's rights minimal and review them regularly; use the allow-list where the set is known.
+2. **Distributed denial of service** against the download link cannot be fully prevented in the application. Use proxy/WAF controls.
+3. **Log flooding** by requesting non-existent but well-formed ids is bounded by rate limits and the rolling row limit, not eliminated.
+4. **Reliance on the proxy:** correct `TRUSTED_PROXY_COUNT` and non-bypassable port exposure are deployment requirements. A start-up warning flags the risky combination.
+5. **Single process:** counters are per process; scaling out requires a shared cache for the rate limiter.
+6. **No `Range` support, no `HEAD` support** on the download path; a transfer counts as delivered when it starts.
+7. **Not covered by this review:** the d.velop DMS itself, the reverse proxy, the host and Docker daemon configuration, the base image beyond the pinned tag (consider digest pinning in your registry process).
+
+## 7. Publishing the source code
+
+The design does not rely on secrecy of the code: there are no hidden endpoints, no secret-derived behaviour and no credentials in
+the repository or its history. The repository contains placeholders instead of the real DMS repository id and document ids;
+host names are those of the public service. Operators should still avoid publishing their `.env`, volumes or logs.
+
+## 8. Recommended deployment checklist
+
+- [ ] Technical user has read rights only on the public documents; API key created for that user.
+- [ ] `.env` created from `.env.example` (`chmod 600`): `DMS_REPOSITORY_ID`, `DMS_API_KEY`, `ALLOWED_HOSTS`, `STATUS_PASSWORD` (≥ 16 chars).
+- [ ] `TRUSTED_PROXY_COUNT` matches the number of proxies; container port bound to loopback or an internal network only.
+- [ ] Proxy sets `X-Forwarded-For` and `X-Forwarded-Proto`, buffers responses, sets a send timeout, terminates TLS (HSTS at the proxy).
+- [ ] `/public/status/` restricted to the university network or VPN at the proxy (recommended).
+- [ ] `DOCUMENT_ALLOWLIST_FILE` set if the public documents are known.
+- [ ] Log retention and referrer detail agreed with the data protection officer; entry in the processing register.
+- [ ] Image rebuilt regularly (`docker compose build --pull`); `pip-audit` run; Django upgrade path planned (see `docs/development.md`).
+
+## 9. Reporting vulnerabilities
 
 Report vulnerabilities to the maintainers privately (not in a public issue tracker).
