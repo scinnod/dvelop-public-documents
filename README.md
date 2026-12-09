@@ -70,6 +70,10 @@ The service cannot decide which documents are public. **Any document the technic
 retrieved by anyone who knows its id** – and ids like `P000012345` are guessable. Give the technical user read access to
 the public documents only (see operations guide, section 2); optionally add `DOCUMENT_ALLOWLIST_FILE`.
 
+## d.velop API
+
+The service uses the IdentityProvider and DMS app REST APIs; see the [d.velop developer documentation](https://help.d-velop.de/dev/documentation/) and `docs/development.md` for the exact calls.
+
 ## Tests
 
 ```bash

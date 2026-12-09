@@ -1,6 +1,10 @@
 """
 Minimal client for the d.velop DMS app REST API.
 
+API documentation (d.velop developer portal): https://help.d-velop.de/dev/documentation/
+  - IdentityProvider app (login, API keys, AuthSessionId): https://help.d-velop.de/dev/documentation/identityprovider
+  - DMS app (DMS objects, ``mainblobcontent`` / ``pdfblobcontent`` links): https://help.d-velop.de/dev/documentation/documentapp-api-definition
+
 Authentication (IdentityProvider app):
   GET {base}/identityprovider/login   with ``Authorization: Bearer <API key>``
   -> {"authSessionId": "...", "expire": "<ISO 8601>"}

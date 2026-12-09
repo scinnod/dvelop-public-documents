@@ -17,7 +17,7 @@
 3. **API key** – IdentityProvider app → API keys → create a key for that user. Store it in `.env`.
 4. Optional defence in depth: `DOCUMENT_ALLOWLIST_FILE` (see `docs/configuration.md`).
 
-Manual check of the API (replace values):
+Manual check of the API (replace values; API reference: <https://help.d-velop.de/dev/documentation/>):
 
 ```bash
 curl -s -H "Authorization: Bearer $API_KEY" -H "Accept: application/json" \

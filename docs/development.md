@@ -43,6 +43,19 @@
 
 Everything else is the catch-all redirect in `urls.py` (must stay the last pattern).
 
+## d.velop API references
+
+The service uses only two parts of the d.velop REST API. Documentation (d.velop developer portal):
+
+| Topic | Link |
+|---|---|
+| API overview | <https://help.d-velop.de/dev/documentation/> |
+| IdentityProvider app (API key → `AuthSessionId`, `/identityprovider/login`) | <https://help.d-velop.de/dev/documentation/identityprovider> |
+| DMS app (`…/o2/<id>/v/current/b/main/c` = `mainblobcontent`, `…/b/p1/c` = `pdfblobcontent`) | <https://help.d-velop.de/dev/documentation/documentapp-api-definition> |
+
+The implementation is in `app/publicdocs/dms.py`; its module docstring repeats the exact requests. If a d.velop update changes
+the API, adjust that file and the fake DMS in `app/publicdocs/tests/helpers.py` together.
+
 ## Local setup
 
 ```bash
