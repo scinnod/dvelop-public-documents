@@ -1,18 +1,21 @@
-# Copy to docker-compose.override.yml to attach the service to the Docker network
-# of an existing reverse proxy (e.g. Nginx Proxy Manager) instead of publishing a port.
+# Optional: run behind a reverse proxy that reaches this container over a shared Docker network
+# (e.g. django-auth-stack, Nginx Proxy Manager) instead of a port published on the host.
+# Without this file the service runs standalone and publishes HTTP_PORT on BIND_ADDRESS (see .env).
 #
-#   docker network ls                      # find the proxy's network name
+#   docker network create dvelop_public_documents_backend     # once; the proxy attaches to it as well
 #   cp docker-compose.override.yml.example docker-compose.override.yml
+#   docker compose up -d
 #
-# The proxy then forwards https://d3web.jade-hs.de/ to http://dvelop_public_documents:8000
+# The proxy then forwards to http://dvelop_public_documents:8000 (container name, see docker-compose.yml).
+# Step-by-step for django-auth-stack: docs/operations.md, section 4.
 
 services:
   dvelop-public-documents:
-    ports: !reset []
+    ports: !reset []        # nothing is published on the host any more
     networks:
-      - proxy
+      - proxy_backend
 
 networks:
-  proxy:
-    name: proxy_network   # <- name of the existing network of your reverse proxy
+  proxy_backend:
+    name: dvelop_public_documents_backend   # <- must equal SERVICE_<N>_NETWORK of the proxy
     external: true

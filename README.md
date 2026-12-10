@@ -39,6 +39,9 @@ Source code and issue tracker: <https://github.com/scinnod/dvelop-public-documen
 Per request that reaches the DMS one row is stored: time, document id, outcome, blob, DMS status/time, size, referrer (full by default,
 configurable), optional masked IP. Rows older than `LOG_RETENTION_DAYS` are purged automatically on ordinary requests.
 
+Behind a reverse proxy the service is addressed over a shared Docker network. [django-auth-stack](https://github.com/scinnod/django-auth-stack)
+(nginx + Keycloak, same author) is a recommended, optional choice; see `docs/operations.md`, section 4.
+
 ## Quick start
 
 ```bash

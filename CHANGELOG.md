@@ -9,6 +9,7 @@
   with early purge (failed requests are dropped first); IPv6 rate-limit buckets /56 and larger cache; start-up checks for
   permissive `DOCUMENT_ID_PATTERN`, `ALLOWED_HOSTS=*` and placeholder repository id; real identifiers replaced by placeholders.
 - Bootstrap CSS updated to 5.3.9.
+- Deployment guide for django-auth-stack as optional reverse proxy; `docker-compose.override.yml.example` reworked for shared proxy networks.
 - Added `docs/security.md`: feature list, architecture, controls, residual risks and deployment checklist.
 - Source link in the page footer (`SOURCE_URL`), README and NOTICE; repository moved to github.com/scinnod/dvelop-public-documents.
 - Project renamed to `dvelop-public-documents` (image, container, service and volume names, user agent); trademark notice added.

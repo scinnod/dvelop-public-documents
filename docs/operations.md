@@ -47,8 +47,7 @@ By default the port is published on `127.0.0.1:8000` (reachable only from the ho
 same host). Both values are set in `.env` (`BIND_ADDRESS`, `HTTP_PORT`). For a quick test from other machines without a
 proxy use e.g. `HTTP_PORT=8888`, `BIND_ADDRESS=0.0.0.0`, `TRUSTED_PROXY_COUNT=0` and put the host name you browse to
 in `ALLOWED_HOSTS` (plain HTTP – not for production; the status page then needs `STATUS_ALLOW_HTTP=true`). To join the Docker network of your reverse proxy
-instead, copy `docker-compose.override.yml.example` to `docker-compose.override.yml`, set the network name and
-point the proxy to `http://dvelop_public_documents:8000`.
+instead (no port published on the host), use `docker-compose.override.yml.example`; see section 4.
 
 Test:
 
@@ -68,6 +67,63 @@ curl -I "http://127.0.0.1:8000/public/download?Q4=P000012345" -H "Host: <ALLOWED
   occupy the application's threads. The application additionally caps concurrent downloads and the duration of one download.
 - Do not cache `/public/download` in the proxy unless you accept that withdrawn documents stay visible.
 - Terminate TLS and (optionally) add HSTS at the proxy.
+
+### Recommended setup: django-auth-stack (optional)
+
+Any reverse proxy that meets the requirements above works. A ready-made option is
+[django-auth-stack](https://github.com/scinnod/django-auth-stack) (same author; nginx with TLS handling and
+per-service virtual hosts, plus Keycloak SSO for other applications). It is recommended if you already run it for other
+services; if not, note that it also starts Keycloak, OAuth2 Proxy and PostgreSQL, which this service does not use – a
+plain nginx or Nginx Proxy Manager is then simpler. The service itself needs no login, so it is registered as
+**Pattern A** (public by default). Never use Pattern B for it: that would put every download behind a Keycloak login.
+
+1. **Network and service.** On the Docker host, create the shared network and start this service attached to it
+   (no port is published, `BIND_ADDRESS`/`HTTP_PORT` are then unused):
+
+   ```bash
+   docker network create dvelop_public_documents_backend
+   cp docker-compose.override.yml.example docker-compose.override.yml
+   # .env: ALLOWED_HOSTS=d3web.jade-hs.de   REDIRECT_BASE_URL=https://dms.jade-hs.de   TRUSTED_PROXY_COUNT=1
+   docker compose up -d --build
+   docker compose exec dvelop-public-documents python /app/healthcheck.py; echo "exit code $?"   # 0 = healthy
+   ```
+
+2. **Register the service in the `.env` of django-auth-stack** (use the next free number if other services exist; the
+   stack passes `SERVICE_1` to `SERVICE_5` to nginx). Either run its `./scripts/configure-env.sh` and answer the prompts,
+   or add:
+
+   ```bash
+   SERVICE_1_NAME=publicdocs                                  # lowercase; used for its nginx config and log file names
+   SERVICE_1_ENABLED=true
+   SERVICE_1_PATTERN=A
+   SERVICE_1_DOMAIN=d3web.jade-hs.de                          # = ALLOWED_HOSTS of this service
+   SERVICE_1_UPSTREAM=dvelop_public_documents:8000            # container name and port
+   SERVICE_1_NETWORK=dvelop_public_documents_backend          # = network from step 1
+   SERVICE_1_MAX_BODY_SIZE=1M                                 # optional; this service only handles GET
+   ```
+
+3. **Apply it in the stack directory.** `./scripts/generate-compose-override.sh` (run automatically by
+   `configure-env.sh`) attaches nginx to the network, then `docker compose up -d` and `docker compose restart nginx`.
+   The stack uses one certificate for all hosts, so the certificate in its `certs/` directory (or from Let's Encrypt)
+   must cover `d3web.jade-hs.de`; DNS of that name must point to the host running the stack.
+
+4. **Test:** `curl -I "https://d3web.jade-hs.de/public/download?Q4=<id>"`, any other path should redirect to
+   `https://dms.jade-hs.de/...`, and `https://d3web.jade-hs.de/public/status/` should ask for the status password.
+
+What this combination looks like (checked against the stack's Pattern A template):
+
+- nginx sets `X-Forwarded-For` (appended) and `X-Forwarded-Proto`, so `TRUSTED_PROXY_COUNT=1` is correct and the HTTPS-only
+  status page works. The container is reachable only over the dedicated network (nginx and this service), not from the internet.
+- Pattern A switches `proxy_buffering` **off** for `/`: documents are streamed straight to the visitor, so a slow client
+  occupies one application thread for the duration of its download. The application's caps on concurrent downloads and
+  download duration (and nginx's `send_timeout`) limit the effect; for the expected load this is acceptable. If you want
+  buffering, change the `location /` block of the stack's Pattern A template for this service.
+- The stack answers `/health`, `/static/`, `/media/`, `/sso-login/` and `/oauth2/` itself or forwards them to this service
+  (which redirects them to the DMS). All paths of this service live under `/public/`, so nothing collides.
+- The stack has no per-path IP restriction for services. To limit `/public/status/` to the university network, add a
+  `location /public/status/` with `allow`/`deny` to the template; otherwise rely on `STATUS_PASSWORD` (HTTPS only, lock-out).
+- It sends `Strict-Transport-Security: max-age=31536000; includeSubDomains; preload` for the service host. That is
+  fine for a dedicated host name such as `d3web.jade-hs.de`; do not use it on a name that also serves HTTP-only content.
 
 ## 5. Moving from the legacy portal (cut-over)
 

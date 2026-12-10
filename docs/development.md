@@ -5,7 +5,7 @@
 ```
 .
 ├── docker-compose.yml                 volumes, hardening, env file
-├── docker-compose.override.yml.example   join an existing proxy network
+├── docker-compose.override.yml.example   optional: join a reverse proxy's Docker network (no published port)
 ├── .env.example                       the one configuration file (copy to .env; Jade values)
 ├── branding/                          read-only mount: logo, optional allow-list / CA file
 ├── docs/                              this documentation

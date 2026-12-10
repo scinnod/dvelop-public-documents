@@ -32,7 +32,7 @@ Internet ──TLS──> reverse proxy ──HTTP──> container (gunicorn, 1
                                               └──> d.velop DMS (REST)        SQLite volume (statistics log)
 ```
 
-- The proxy terminates TLS and must set `X-Forwarded-For` and `X-Forwarded-Proto`. The container port must not be
+- The proxy terminates TLS and must set `X-Forwarded-For` and `X-Forwarded-Proto` (django-auth-stack, see `docs/operations.md`, does both). The container port must not be
   reachable around the proxy (published on `127.0.0.1` by default).
 - The only outbound connection is to the single configured DMS host. No user input influences the target host or path template.
 - No inbound secrets other than the status page password; no cookies, sessions, CSRF tokens or user-supplied uploads.
