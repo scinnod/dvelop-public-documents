@@ -34,7 +34,7 @@ Source code and issue tracker: <https://github.com/scinnod/dvelop-public-documen
 | too many requests / downloads | 429 page with `Retry-After` |
 | `GET /public/status/` | Statistics (downloads today, daily average, success rate, top documents, DMS session state); password protected, disabled unless `STATUS_PASSWORD` is set |
 | `GET /public/health` | Liveness probe for Docker |
-| anything else | redirect to `REDIRECT_BASE_URL` (`https://dms.jade-hs.de`) keeping path and query |
+| anything else | redirect to the DMS (`DMS_BASE_URL`, e.g. `https://dms.jade-hs.de`) keeping path and query |
 
 Per request that reaches the DMS one row is stored: time, document id, outcome, blob, DMS status/time, size, referrer (full by default,
 configurable), optional masked IP. Rows older than `LOG_RETENTION_DAYS` are purged automatically on ordinary requests.

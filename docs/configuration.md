@@ -41,7 +41,7 @@ Defaults are shown in the last column; **bold** variables have no default and ar
 | `ALLOWED_CONTENT_TYPES` | Content types that may be delivered. Other types are treated as "not available". | `application/pdf` |
 | `CONTENT_DISPOSITION` | `attachment` (download, as the legacy portal) or `inline`. | `attachment` |
 | `CACHE_MAX_AGE` | `Cache-Control: public, max-age=…` of delivered files; `0` = `no-cache`. Note: a withdrawn document may stay visible this long in caches. | `60` |
-| `REDIRECT_BASE_URL` | Target for every other path (path and query are kept). | `DMS_BASE_URL` |
+| `REDIRECT_BASE_URL` | Target for every other path (path and query are kept). **Normally not set:** the DMS is configured once (`DMS_BASE_URL`) and is also the redirect target. Set it only if the redirect must differ from the API address (e.g. API over an internal address). | `DMS_BASE_URL` |
 | `REDIRECT_PERMANENT` | `true` = 301/308 instead of 302/307. Switch on once the setup is final. | `false` |
 
 ## Protection
@@ -100,3 +100,19 @@ The error page texts (German and English) are not configurable via the environme
 | `HTTP_PORT` | Port on the Docker host. | `8000` |
 | `BIND_ADDRESS` | Host interface the port is published on: `127.0.0.1` = only the host itself (reverse proxy on the same host), `0.0.0.0` = reachable from the network over plain HTTP (testing without a proxy; then also set `TRUSTED_PROXY_COUNT=0`, and `STATUS_ALLOW_HTTP=true` if you want to open the status page). | `127.0.0.1` |
 | `GUNICORN_THREADS`, `GUNICORN_TIMEOUT` | Thread count of the single worker; request timeout. | `16`, `120` |
+
+## Example: Jade Hochschule
+
+The shipped `.env.example` contains neutral placeholder values. The values used at Jade Hochschule (as an example for a
+real installation):
+
+```
+ALLOWED_HOSTS=d3web.jade-hs.de
+DMS_BASE_URL=https://dms.jade-hs.de
+TRUSTED_PROXY_COUNT=1
+SITE_NAME="Jade Hochschule - Öffentliche Dokumente"
+INSTITUTION_NAME="Jade Hochschule Wilhelmshaven/Oldenburg/Elsfleth"
+PRIMARY_COLOR=e30613            # Jade-Rot (Design Manual 2021: RGB 227/6/19)
+IMPRINT_URL=https://www.jade-hs.de/impressum/
+PRIVACY_URL=https://www.jade-hs.de/datenschutz/
+```

@@ -11,7 +11,7 @@ services:
   dvelop-public-documents:
     build:
       context: ./app
-    image: jade/dvelop-public-documents:latest
+    image: dvelop-public-documents:latest
     container_name: dvelop_public_documents
     env_file:
       - .env

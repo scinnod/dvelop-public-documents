@@ -99,7 +99,7 @@ plain nginx or Nginx Proxy Manager is then simpler. The service itself needs no 
    ```bash
    docker network create dvelop_public_documents_backend
    cp docker-compose.override.yml.example docker-compose.override.yml
-   # .env: ALLOWED_HOSTS=d3web.jade-hs.de   REDIRECT_BASE_URL=https://dms.jade-hs.de   TRUSTED_PROXY_COUNT=1
+   # .env: ALLOWED_HOSTS=d3web.jade-hs.de   DMS_BASE_URL=https://dms.jade-hs.de   TRUSTED_PROXY_COUNT=1
    docker compose up -d --build
    docker compose exec dvelop-public-documents python /app/healthcheck.py; echo "exit code $?"   # 0 = healthy
    ```
@@ -148,7 +148,8 @@ Target situation: the host name **`d3web.jade-hs.de` belongs entirely to this se
 anything other than a public download link is redirected to the same path on `dms.jade-hs.de`
 (`https://d3web.jade-hs.de/dms/r/…/o2/P000012346` → `https://dms.jade-hs.de/dms/r/…/o2/P000012346`; path and query
 are kept). The service has no path-based routing requirement; the reverse proxy for `d3web.jade-hs.de` simply points
-to this container with `ALLOWED_HOSTS=d3web.jade-hs.de` and `REDIRECT_BASE_URL=https://dms.jade-hs.de`.
+to this container with `ALLOWED_HOSTS=d3web.jade-hs.de` and `DMS_BASE_URL=https://dms.jade-hs.de` (the one DMS setting is
+used for fetching documents and as redirect target).
 The service refuses to start if the redirect host is also in `ALLOWED_HOSTS` (it would redirect to itself).
 
 1. Run the new service under a test host name (`ALLOWED_HOSTS=<test host>`) and compare results for the

@@ -17,7 +17,7 @@ documented REST API, with one technical user. It has no user accounts, no sessio
 | Download | `GET /public/download?Q4=<id>`: validates the id, fetches `…/dms/r/<repo>/o2/<id>/v/current/b/main/c` (original) and falls back to `…/b/p1/c` (generated PDF), streams the result. Only allowed content types (default `application/pdf`) are delivered. |
 | DMS authentication | API key of the technical user is exchanged at the IdentityProvider for a session id (cached, renewed before expiry, one re-login on rejection, back-off after failed logins). Username/password is supported as an alternative. |
 | Error handling | Invalid id: 400. Unknown, not permitted or non-PDF: 404 (indistinguishable to the visitor). DMS down: 503. Rate limit or concurrency limit: 429. All with bilingual (DE/EN) pages. |
-| Other paths | Redirected to the DMS web client (`REDIRECT_BASE_URL`), keeping path and query. |
+| Other paths | Redirected to the DMS web client (`DMS_BASE_URL`, optionally `REDIRECT_BASE_URL`), keeping path and query. |
 | Statistics log | One row per request that reached the DMS: time, document id, outcome, blob, DMS status, DMS time, size, referrer (configurable detail), masked client IP (optional, off by default). Retention in days plus a rolling row limit. |
 | Status page | `/public/status/`: downloads today/yesterday, daily average, success rate, errors, top documents, DMS session state. Disabled unless a password is set; HTTPS only. |
 | Health | `/public/health` (does not call the DMS). |
