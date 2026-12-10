@@ -149,7 +149,8 @@ What this combination looks like (checked against the stack's Pattern A template
 - The stack answers `/health`, `/static/`, `/media/`, `/sso-login/` and `/oauth2/` itself or forwards them to this service
   (which redirects them to the DMS). All paths of this service live under `/public/`, so nothing collides.
 - The stack has no per-path IP restriction for services. To limit `/public/status/` to the university network, add a
-  `location /public/status/` with `allow`/`deny` to the template; otherwise rely on `STATUS_PASSWORD` (HTTPS only, lock-out).
+  `location /public/status` (no trailing slash, so that both `/public/status` and `/public/status/` are covered) with
+  `allow`/`deny` to the template; otherwise rely on `STATUS_PASSWORD` (HTTPS only, lock-out).
 - It sends `Strict-Transport-Security: max-age=31536000; includeSubDomains; preload` for the service host. That is
   fine for a dedicated host name such as `d3web.jade-hs.de`; do not use it on a name that also serves HTTP-only content.
 
@@ -181,10 +182,10 @@ The service refuses to start if the redirect host is also in `ALLOWED_HOSTS` (it
 
 ## 6. Status page
 
-`https://<host>/public/status/` (HTTP Basic, any user name, password = `STATUS_PASSWORD`, at least 16 characters; disabled while empty; **HTTPS only** – over plain HTTP the page answers 403 without asking for a password; repeated wrong passwords lock the page for 15 minutes). For the best protection additionally restrict the path to the university network/VPN at the reverse proxy:
+`https://<host>/public/status` (with or without trailing slash; HTTP Basic, any user name, password = `STATUS_PASSWORD`, at least 16 characters; disabled while empty; **HTTPS only** – over plain HTTP the page answers 403 without asking for a password; repeated wrong passwords lock the page for 15 minutes). For the best protection additionally restrict the path to the university network/VPN at the reverse proxy:
 downloads today / yesterday, average per day, success rate and error count of the last 24 h, daily chart,
 most requested documents, DMS session state, last login error, log size. Only requests that reached the DMS count.
-`/public/health` is the unauthenticated liveness probe used by Docker (it does not call the DMS).
+`/public/health` (also with or without trailing slash) is the unauthenticated liveness probe used by Docker (it does not call the DMS).
 
 "Success rate" = delivered / all requests that reached the DMS. A high share of *not available* usually means
 broken links or missing permissions of the technical user (check `forbidden` rows in the log);

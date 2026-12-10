@@ -428,6 +428,23 @@ class StatusTests(DmsTestCase):
         self.assertEqual(self.get_status(STATUS_PW).status_code, 200)
 
 
+class TrailingSlashTests(DmsTestCase):
+    @override_settings(STATUS_PASSWORD="correct-horse-battery-staple", STATUS_ALLOW_HTTP=True)
+    def test_pages_answer_with_and_without_trailing_slash(self):
+        auth = {"HTTP_AUTHORIZATION": basic("correct-horse-battery-staple")}
+        for path in ("/public/status", "/public/status/"):
+            self.assertEqual(self.client.get(path, **auth).status_code, 200, path)
+            self.assertEqual(self.client.get(path).status_code, 401, path)
+        for path in ("/public/health", "/public/health/"):
+            self.assertEqual(self.client.get(path).json(), {"status": "ok"}, path)
+        for path in ("/public/download", "/public/download/"):
+            self.assertEqual(self.client.get(path, {"Q4": "bad"}).status_code, 400, path)
+
+    def test_other_paths_below_public_are_still_redirected(self):
+        for path in ("/public/statusx", "/public/status//", "/public/health/x"):
+            self.assertEqual(self.client.get(path).status_code, 302, path)
+
+
 class MiscViewTests(DmsTestCase):
     def test_health(self):
         response = self.client.get("/public/health")
