@@ -18,10 +18,10 @@
 4. Optional defence in depth: `DOCUMENT_ALLOWLIST_FILE` (see `docs/configuration.md`).
 
 Manual check of the API with the values from your `.env` (run in the project directory; API reference:
-<https://help.d-velop.de/dev/documentation/>). The values are read with `grep` instead of sourcing the file, so special characters are not interpreted by the shell:
+<https://help.d-velop.de/dev/documentation/>). The values are read with `grep` instead of sourcing the file, so special characters are not interpreted by the shell. If a variable appears several times, the last entry wins (`tail -n1`), as when the file is loaded by Docker Compose:
 
 ```bash
-env_value() { grep -m1 "^$1=" .env | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"; }
+env_value() { grep "^$1=" .env | tail -n1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"; }
 DMS_BASE_URL=$(env_value DMS_BASE_URL)
 DMS_REPOSITORY_ID=$(env_value DMS_REPOSITORY_ID)
 DMS_API_KEY=$(env_value DMS_API_KEY)
