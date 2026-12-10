@@ -39,3 +39,30 @@ class ConfigurationCheckTests(SimpleTestCase):
             self.assertIn("publicdocs.W002", ids())
         with mock.patch.dict(os.environ, {"BIND_ADDRESS": "127.0.0.1"}):
             self.assertNotIn("publicdocs.W002", ids())
+
+
+class StatusAllowedIpsSettingTests(SimpleTestCase):
+    def load(self, value):
+        import importlib
+
+        from config import settings as settings_module
+
+        with mock.patch.dict(os.environ, {"STATUS_ALLOWED_IPS": value}):
+            return importlib.reload(settings_module).STATUS_ALLOWED_NETWORKS
+
+    def tearDown(self):
+        self.load("")
+
+    def test_addresses_and_networks_are_parsed(self):
+        networks = self.load("203.0.113.7, 10.0.0.0/8 ,2001:db8::/32")
+        self.assertEqual([str(n) for n in networks], ["203.0.113.7/32", "10.0.0.0/8", "2001:db8::/32"])
+
+    def test_empty_means_no_restriction(self):
+        self.assertEqual(self.load(""), [])
+
+    def test_invalid_entry_stops_the_start(self):
+        from django.core.exceptions import ImproperlyConfigured
+
+        for bad in ("not-an-ip", "10.0.0.0/33", "10.0.0.0/8;"):
+            with self.assertRaises(ImproperlyConfigured, msg=bad):
+                self.load(bad)

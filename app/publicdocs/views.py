@@ -1,6 +1,7 @@
 import base64
 import binascii
 import hmac
+import ipaddress
 import logging
 import re
 import threading
@@ -244,6 +245,11 @@ def _status_authorized(request) -> bool:
     return hmac.compare_digest(password.encode(), settings.STATUS_PASSWORD.encode())
 
 
+def _client_allowed(request) -> bool:
+    address = ipaddress.ip_address(client_ip(request))
+    return any(address in network for network in settings.STATUS_ALLOWED_NETWORKS if network.version == address.version)
+
+
 STATUS_CHALLENGE = {"WWW-Authenticate": 'Basic realm="Status", charset="UTF-8"'}
 
 
@@ -251,6 +257,9 @@ STATUS_CHALLENGE = {"WWW-Authenticate": 'Basic realm="Status", charset="UTF-8"'}
 def status(request):
     """Operational statistics, protected by HTTP Basic auth (any user name, STATUS_PASSWORD) over HTTPS."""
     if not settings.STATUS_PASSWORD:
+        return error_page(request, 404)
+    # Checked first: addresses outside the allowed networks reach neither the counters nor the password check.
+    if settings.STATUS_ALLOWED_NETWORKS and not _client_allowed(request):
         return error_page(request, 404)
     if _limited(request, "status", "ip", STATUS_RATE):
         return error_page(request, 429, {"Retry-After": "60"})

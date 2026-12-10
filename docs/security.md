@@ -19,7 +19,7 @@ documented REST API, with one technical user. It has no user accounts, no sessio
 | Error handling | Invalid id: 400. Unknown, not permitted or non-PDF: 404 (indistinguishable to the visitor). DMS down: 503. Rate limit or concurrency limit: 429. All with bilingual (DE/EN) pages. |
 | Other paths | Redirected to the DMS web client (`DMS_BASE_URL`, optionally `REDIRECT_BASE_URL`), keeping path and query. |
 | Statistics log | One row per request that reached the DMS: time, document id, outcome, blob, DMS status, DMS time, size, referrer (configurable detail), masked client IP (optional, off by default). Retention in days plus a rolling row limit. |
-| Status page | `/public/status/`: downloads today/yesterday, daily average, success rate, errors, top documents, DMS session state. Disabled unless a password is set; HTTPS only. |
+| Status page | `/public/status/`: downloads today/yesterday, daily average, success rate, errors, top documents, DMS session state. Disabled unless a password is set; HTTPS only; optionally restricted to given client networks (`STATUS_ALLOWED_IPS`). |
 | Health | `/public/health` (does not call the DMS). |
 | Appearance | Bootstrap 5.3 served locally, primary colour, logo, names and footer links from the environment. |
 | Operations | One container, one `.env` file, generated secret key, named volumes, read-only mount for branding. |
@@ -46,7 +46,7 @@ Internet ──TLS──> reverse proxy ──HTTP──> container (gunicorn, 1
 | Availability of the DMS | Abuse as amplifier | Per-client and global rate limits, concurrency and duration caps, timeouts |
 | Availability of this service | Slow or numerous clients | Same limits; buffering proxy with send timeout recommended |
 | Personal data in the log | Over-collection | IP off by default and masked; referrer detail configurable; retention and row limit |
-| Status page | Password guessing / sniffing | Disabled by default, ≥ 16 chars, HTTPS only, lock-out, rate limit, optional network restriction |
+| Status page | Password guessing / sniffing | Disabled by default, ≥ 16 chars, HTTPS only, lock-out, rate limit, optional `STATUS_ALLOWED_IPS` (outsiders get a 404 before any counter or password check, so they cannot lock the page) |
 
 ## 5. Implemented controls (verified by tests unless noted)
 
@@ -92,7 +92,7 @@ host names are those of the public service. Operators should still avoid publish
 - [ ] `.env` created from `.env.example` (`chmod 600`): `DMS_REPOSITORY_ID`, `DMS_API_KEY`, `ALLOWED_HOSTS`, `STATUS_PASSWORD` (≥ 16 chars).
 - [ ] `TRUSTED_PROXY_COUNT` matches the number of proxies; container port bound to loopback or an internal network only.
 - [ ] Proxy sets `X-Forwarded-For` and `X-Forwarded-Proto`, buffers responses, sets a send timeout, terminates TLS (HSTS at the proxy).
-- [ ] `/public/status/` restricted to the university network or VPN at the proxy (recommended).
+- [ ] `STATUS_ALLOWED_IPS` set to the university network or VPN (or the path restricted at the proxy) – recommended.
 - [ ] `DOCUMENT_ALLOWLIST_FILE` set if the public documents are known.
 - [ ] Log retention and referrer detail agreed with the data protection officer; entry in the processing register.
 - [ ] Image rebuilt regularly (`docker compose build --pull`); `pip-audit` run; Django upgrade path planned (see `docs/development.md`).

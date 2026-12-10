@@ -6,6 +6,7 @@ The application deliberately uses no sessions, no auth, no admin and no CSRF
 machinery: it only serves GET requests and stores no user state.
 """
 
+import ipaddress
 import re
 from pathlib import Path
 
@@ -228,4 +229,12 @@ LOG_REFERRER = env_choice("LOG_REFERRER", "full", ("none", "origin", "path", "fu
 STATUS_PASSWORD = env_str("STATUS_PASSWORD")
 # By default the status page is only served over HTTPS (as reported by the trusted proxy).
 STATUS_ALLOW_HTTP = env_bool("STATUS_ALLOW_HTTP", False)
+# Optional: only these client addresses/networks may reach the status page; others get the same 404 as when it is
+# disabled. Empty = no restriction.
+try:
+    STATUS_ALLOWED_NETWORKS = [ipaddress.ip_network(item, strict=False) for item in env_list("STATUS_ALLOWED_IPS")]
+except ValueError as exc:
+    raise ImproperlyConfigured(
+        f"STATUS_ALLOWED_IPS must be a comma separated list of IP addresses or CIDR networks: {exc}"
+    ) from exc
 STATUS_WINDOW_DAYS = env_int("STATUS_WINDOW_DAYS", 30, minimum=1)

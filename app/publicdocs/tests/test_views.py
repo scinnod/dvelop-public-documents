@@ -1,4 +1,5 @@
 import base64
+import ipaddress
 import tempfile
 from datetime import timedelta
 from io import StringIO
@@ -423,6 +424,30 @@ class StatusTests(DmsTestCase):
         response = self.get_status(STATUS_PW)
         self.assertContains(response, DOC)
         self.assertEqual(response["Cache-Control"], "no-store")
+
+    @override_settings(
+        STATUS_ALLOWED_NETWORKS=[ipaddress.ip_network("203.0.113.0/24"), ipaddress.ip_network("2001:db8::/32")]
+    )
+    def test_only_allowed_networks_reach_the_status_page(self):
+        self.assertEqual(self.get_status(STATUS_PW, ip="203.0.113.7").status_code, 200)
+        self.assertEqual(self.get_status(STATUS_PW, ip="2001:db8::5").status_code, 200)
+        for ip in ("198.51.100.5", "203.0.114.1", "2001:db9::1"):
+            denied = self.get_status(STATUS_PW, ip=ip)
+            self.assertEqual(denied.status_code, 404, ip)
+            self.assertNotIn("WWW-Authenticate", denied)
+
+    @override_settings(STATUS_ALLOWED_NETWORKS=[ipaddress.ip_network("203.0.113.0/24")])
+    def test_outsiders_cannot_lock_the_page_for_allowed_clients(self):
+        for i in range(60):
+            self.get_status("wrong", ip=f"198.51.100.{i}")
+        self.assertEqual(self.get_status(STATUS_PW, ip="203.0.113.7").status_code, 200)
+
+    @override_settings(STATUS_ALLOWED_NETWORKS=[ipaddress.ip_network("203.0.113.0/24")])
+    def test_restriction_covers_only_the_status_page(self):
+        self.assertEqual(self.client.get("/public/health", REMOTE_ADDR="198.51.100.5").status_code, 200)
+        self.assertEqual(
+            self.client.get("/public/download", {"Q4": "bad"}, REMOTE_ADDR="198.51.100.5").status_code, 400
+        )
 
     def test_empty_database(self):
         self.assertEqual(self.get_status(STATUS_PW).status_code, 200)

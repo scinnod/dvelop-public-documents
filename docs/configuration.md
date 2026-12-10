@@ -76,6 +76,7 @@ Note that a full referrer URL can contain query parameters of the referring page
 |---|---|---|
 | `STATUS_PASSWORD` | Password for `/public/status/` (HTTP Basic, any user name). **Empty = page disabled (404).** At least 16 characters, otherwise the container refuses to start. After 10 wrong attempts from one address (or 30 from anywhere) within 15 minutes the page is locked for everybody for the rest of that window. | – |
 | `STATUS_ALLOW_HTTP` | The page is only served over HTTPS as reported by the proxy (`X-Forwarded-Proto`, needs `TRUSTED_PROXY_COUNT` ≥ 1); over plain HTTP it answers 403 **without** asking for a password, so browsers never send it unencrypted. `true` disables this check – tests only. | `false` |
+| `STATUS_ALLOWED_IPS` | Optional restriction of **the status page only** (never downloads, health, logo or redirects): comma separated IP addresses or CIDR networks (IPv4/IPv6). Other clients get the same 404 as when the page is disabled, and they reach neither the rate-limit/lock-out counters nor the password check – so outsiders cannot lock the page for you. Invalid entries stop the start. Relies on the client address derived with `TRUSTED_PROXY_COUNT`: if that is too low, all visitors look like the proxy and the page is locked for everybody; if it is too high, addresses can be forged. Empty = no restriction. | – |
 | `STATUS_WINDOW_DAYS` | Window for the average and top-document list. | `30` |
 
 ## Appearance
