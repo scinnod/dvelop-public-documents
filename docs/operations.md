@@ -115,7 +115,7 @@ plain nginx or Nginx Proxy Manager is then simpler. The service itself needs no 
    SERVICE_1_DOMAIN=d3web.jade-hs.de                          # = ALLOWED_HOSTS of this service
    SERVICE_1_UPSTREAM=dvelop_public_documents:8000            # container name and port
    SERVICE_1_NETWORK=dvelop_public_documents_backend          # = network from step 1
-   SERVICE_1_MAX_BODY_SIZE=1M                                 # optional; this service only handles GET
+   SERVICE_1_MAX_BODY_SIZE=1M                                 # optional; limits request bodies only, not download size
    ```
 
 3. **Apply it in the stack directory.** `./scripts/generate-compose-override.sh` (run automatically by
@@ -209,6 +209,7 @@ Table `publicdocs_downloadlog`: `timestamp` (UTC), `document_id`, `outcome` (`ok
 | Container exits immediately | Message from `manage.py check` or settings validation: `docker compose logs`. |
 | All requests 503, log shows `DMS login failed: HTTP 401` | API key wrong/revoked, or technical user locked. |
 | `DMS login failed: ConnectError` | DMS unreachable from the container, or internal CA missing (`DMS_CA_BUNDLE`). |
+| Large document arrives incomplete | The transfer ran into `DOWNLOAD_MAX_SECONDS` (log: `cut off`), the client disconnected or the DMS stream failed (log: `incomplete: N of M bytes`). Check `docker compose logs`, raise `DOWNLOAD_MAX_SECONDS` if needed. |
 | Known document gives 404 page, log row `forbidden` | Technical user lacks read (or export-original) right on it. |
 | Log row `unsupported_type` | Original is not a PDF and no PDF rendition exists; widen `ALLOWED_CONTENT_TYPES` only deliberately. |
 | 429 for many users of one site | They share a NAT address → raise `RATE_LIMIT_PER_IP`; or `TRUSTED_PROXY_COUNT` is wrong (all clients look like the proxy). |

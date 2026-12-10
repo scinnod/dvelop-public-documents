@@ -67,17 +67,32 @@ class GuardedStream:
 
     def __iter__(self):
         deadline = time.monotonic() + settings.DOWNLOAD_MAX_SECONDS
+        handed_over = 0
+        complete = False
         try:
             for chunk in self._stream:
+                handed_over += len(chunk)
                 yield chunk
                 if time.monotonic() > deadline:
                     logger.warning(
-                        "download doc=%s aborted: exceeded %d s",
+                        "download doc=%s cut off: exceeded DOWNLOAD_MAX_SECONDS=%d",
                         self._stream.document_id,
                         settings.DOWNLOAD_MAX_SECONDS,
                     )
                     break
+            else:
+                complete = True
         finally:
+            # Reaching this point without `complete` means: time limit, client disconnected or DMS stream failed.
+            if complete:
+                logger.info("download doc=%s completed bytes=%d", self._stream.document_id, handed_over)
+            else:
+                logger.warning(
+                    "download doc=%s incomplete: %d of %s bytes handed to the client",
+                    self._stream.document_id,
+                    handed_over,
+                    self._stream.size if self._stream.size is not None else "unknown",
+                )
             self.close()
 
     def close(self) -> None:

@@ -53,7 +53,7 @@ Defaults are shown in the last column; **bold** variables have no default and ar
 | `RATE_LIMIT_GLOBAL` | All clients together – protects the DMS. Only counts requests with a valid id that were not already limited per client, so one client cannot use up the budget by sending junk. | `600/m` |
 | `MAX_CONCURRENT_DOWNLOADS` | Downloads streamed at the same time (all clients). Must stay below the gunicorn thread count (16) so that status, health and redirects remain available. | `12` |
 | `MAX_CONCURRENT_PER_IP` | Simultaneous downloads per client (IPv6 per /64). | `3` |
-| `DOWNLOAD_MAX_SECONDS` | A download running longer is cut off (protects against clients that read very slowly). | `300` |
+| `DOWNLOAD_MAX_SECONDS` | A download running longer is cut off (protects against clients that read very slowly). The only size-related limit of this service: raise it if large documents must reach slow connections. Cut-off, aborted and completed transfers are written to the container log (`download doc=… incomplete: N of M bytes` / `completed bytes=N`), not to the statistics database. | `300` |
 
 ## Statistics log
 

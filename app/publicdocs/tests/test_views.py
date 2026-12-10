@@ -197,6 +197,22 @@ class RateLimitTests(DmsTestCase):
         self.get_body(self.client.get(URL, {"Q4": DOC}, REMOTE_ADDR="198.51.100.2"))
 
 
+class TransferLoggingTests(DmsTestCase):
+    def test_completed_download_is_logged_with_size(self):
+        self.fake.add_pdf(DOC)
+        with self.assertLogs("publicdocs.downloads", "INFO") as logs:
+            self.get_body(self.client.get(URL, {"Q4": DOC}))
+        self.assertTrue(any(f"completed bytes={len(PDF)}" in line for line in logs.output))
+
+    def test_client_disconnect_is_logged_as_incomplete(self):
+        self.fake.add_pdf(DOC, body=b"%PDF" + b"x" * 300_000)
+        response = self.client.get(URL, {"Q4": DOC})
+        with self.assertLogs("publicdocs.downloads", "WARNING") as logs:
+            next(iter(response.streaming_content))  # client reads one chunk ...
+            response.close()  # ... and goes away
+        self.assertTrue(any("incomplete" in line and "of 300004 bytes" in line for line in logs.output))
+
+
 class ConcurrencyTests(DmsTestCase):
     @override_settings(MAX_CONCURRENT_PER_IP=1)
     def test_one_client_cannot_hold_many_downloads(self):
@@ -229,8 +245,11 @@ class ConcurrencyTests(DmsTestCase):
     def test_transfers_are_cut_off_after_the_time_limit(self):
         body = b"%PDF" + b"x" * 300_000
         self.fake.add_pdf(DOC, body=body)
-        received = self.get_body(self.client.get(URL, {"Q4": DOC}))
+        with self.assertLogs("publicdocs.downloads", "WARNING") as logs:
+            received = self.get_body(self.client.get(URL, {"Q4": DOC}))
         self.assertLess(len(received), len(body))
+        self.assertTrue(any("cut off" in line for line in logs.output))
+        self.assertTrue(any("incomplete" in line for line in logs.output))
         self.get_body(self.client.get(URL, {"Q4": DOC}))  # the slot was given back
 
 
