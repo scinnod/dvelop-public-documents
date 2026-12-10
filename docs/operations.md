@@ -35,6 +35,11 @@ curl -s -H "Authorization: Bearer $DMS_API_KEY" -H "Accept: application/json" \
 # 2. Copy the session id from the answer into a variable (valid until "expire"; the service does this automatically)
 SESSION_ID=<authSessionId from step 1>
 
+# Repository id unknown? List the repositories (the "id" of the right one is DMS_REPOSITORY_ID; it is also the
+# UUID in every DMS link: .../dms/r/<id>/o2/<document>):
+curl -s -H "Authorization: Bearer $SESSION_ID" -H "Accept: application/hal+json" "$DMS_BASE_URL/dms/r"
+# -> {"repositories":[{"id":"…","name":"…"}, …]}
+
 # 3. Download the document (main file; use .../b/p1/c for the generated PDF rendition)
 curl -s -D - -o /tmp/test.pdf -H "Authorization: Bearer $SESSION_ID" \
      "$DMS_BASE_URL/dms/r/$DMS_REPOSITORY_ID/o2/$DOC_ID/v/current/b/main/c"
