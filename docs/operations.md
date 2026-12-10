@@ -17,17 +17,33 @@
 3. **API key** – IdentityProvider app → API keys → create a key for that user. Store it in `.env`.
 4. Optional defence in depth: `DOCUMENT_ALLOWLIST_FILE` (see `docs/configuration.md`).
 
-Manual check of the API (replace values; API reference: <https://help.d-velop.de/dev/documentation/>):
+Manual check of the API with the values from your `.env` (run in the project directory; API reference:
+<https://help.d-velop.de/dev/documentation/>). The values are read with `grep` instead of sourcing the file, so special characters are not interpreted by the shell:
 
 ```bash
-curl -s -H "Authorization: Bearer $API_KEY" -H "Accept: application/json" \
-     https://dms.jade-hs.de/identityprovider/login
-# -> {"authSessionId":"…","expire":"…"}
+env_value() { grep -m1 "^$1=" .env | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"; }
+DMS_BASE_URL=$(env_value DMS_BASE_URL)
+DMS_REPOSITORY_ID=$(env_value DMS_REPOSITORY_ID)
+DMS_API_KEY=$(env_value DMS_API_KEY)
+DOC_ID=P000012345                      # a document the technical user may read
 
+# 1. Log in: exchange the API key for a session id
+curl -s -H "Authorization: Bearer $DMS_API_KEY" -H "Accept: application/json" \
+     "$DMS_BASE_URL/identityprovider/login"
+# -> {"authSessionId":"…","expire":"…"}      (HTTP 401 / empty: wrong or revoked API key)
+
+# 2. Copy the session id from the answer into a variable (valid until "expire"; the service does this automatically)
+SESSION_ID=<authSessionId from step 1>
+
+# 3. Download the document (main file; use .../b/p1/c for the generated PDF rendition)
 curl -s -D - -o /tmp/test.pdf -H "Authorization: Bearer $SESSION_ID" \
-     https://dms.jade-hs.de/dms/r/00000000-0000-0000-0000-000000000000/o2/P000012345/v/current/b/main/c
-# .../b/p1/c returns the generated PDF rendition (only exists for non-PDF originals)
+     "$DMS_BASE_URL/dms/r/$DMS_REPOSITORY_ID/o2/$DOC_ID/v/current/b/main/c"
+# HTTP 200 + Content-Type: application/pdf = fine; 403/404 = no right / no such document
 ```
+
+To do step 2 automatically, replace it with:
+`SESSION_ID=$(curl -s -H "Authorization: Bearer $DMS_API_KEY" -H "Accept: application/json" "$DMS_BASE_URL/identityprovider/login" | python3 -c 'import sys,json; print({k.lower():v for k,v in json.load(sys.stdin).items()}["authsessionid"])')`.
+The `p1` rendition only exists for non-PDF originals. Do not paste the API key or session id into tickets or chats.
 
 ## 3. Install and start
 
