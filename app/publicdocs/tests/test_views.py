@@ -470,6 +470,61 @@ class TrailingSlashTests(DmsTestCase):
             self.assertEqual(self.client.get(path).status_code, 302, path)
 
 
+class AssetCachingTests(DmsTestCase):
+    def page_asset_urls(self):
+        html = self.client.get("/public/download", {"Q4": "bad"}).content.decode()
+        import re
+
+        return {
+            name: m.group(1).replace("&amp;", "&")
+            for name in ("theme.css", "logo")
+            if (m := re.search(rf'(?:href|src)="(/public/{re.escape(name)}\?v=[^"]+)"', html))
+        }
+
+    def test_versioned_urls_are_cached_for_a_year_others_only_briefly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            logo = Path(tmp, "logo.png")
+            logo.write_bytes(b"\x89PNG fake")
+            with override_settings(LOGO_PATH=str(logo)):
+                urls = self.page_asset_urls()
+                self.assertEqual(set(urls), {"theme.css", "logo"})
+                for url in urls.values():
+                    self.assertEqual(self.client.get(url)["Cache-Control"], "public, max-age=31536000, immutable", url)
+                    plain = url.split("?")[0]
+                    self.assertEqual(self.client.get(plain)["Cache-Control"], "public, max-age=300")
+                    self.assertEqual(self.client.get(plain + "?v=wrong")["Cache-Control"], "public, max-age=300")
+
+    def test_changing_colour_or_logo_changes_the_url(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            logo = Path(tmp, "logo.png")
+            logo.write_bytes(b"\x89PNG one")
+            with override_settings(LOGO_PATH=str(logo)):
+                before = self.page_asset_urls()
+                logo.write_bytes(b"\x89PNG a different, longer logo")  # replaced on the fly, no restart
+                self.assertNotEqual(self.page_asset_urls()["logo"], before["logo"])
+                self.assertEqual(self.page_asset_urls()["theme.css"], before["theme.css"])
+                with override_settings(PRIMARY_COLOR="#00a550"):
+                    self.assertNotEqual(self.page_asset_urls()["theme.css"], before["theme.css"])
+
+    def test_theme_is_rendered_once_per_colour(self):
+        from publicdocs import theme
+
+        theme.theme_css.cache_clear()
+        for _ in range(3):
+            self.client.get("/public/theme.css")
+        self.assertEqual(theme.theme_css.cache_info().misses, 1)
+
+    def test_unusable_logos_are_not_linked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, content in (("logo.exe", b"x"), ("big.png", b"x" * (2 * 1024 * 1024 + 1))):
+                Path(tmp, name).write_bytes(content)
+                with override_settings(LOGO_PATH=str(Path(tmp, name))):
+                    self.assertNotIn("logo", self.page_asset_urls())
+                    self.assertEqual(self.client.get("/public/logo").status_code, 404)
+            with override_settings(LOGO_PATH=tmp + "/logo.png"):  # missing file
+                self.assertNotIn("logo", self.page_asset_urls())
+
+
 class MiscViewTests(DmsTestCase):
     def test_health(self):
         response = self.client.get("/public/health")
@@ -516,7 +571,7 @@ class MiscViewTests(DmsTestCase):
                 response = self.client.get("/public/logo")
                 self.assertEqual(response["Content-Type"], "image/svg+xml")
                 self.assertIn("sandbox", response["Content-Security-Policy"])
-                self.assertContains(self.client.get("/public/status/"), 'src="/public/logo"', status_code=404)
+                self.assertContains(self.client.get("/public/status/"), 'src="/public/logo?v=', status_code=404)
 
     def test_pages_carry_security_headers_and_local_assets_only(self):
         response = self.client.get("/public/status/")

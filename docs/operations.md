@@ -215,7 +215,7 @@ Table `publicdocs_downloadlog`: `timestamp` (UTC), `document_id`, `outcome` (`ok
 | Purge now | `docker compose exec dvelop-public-documents python manage.py purge_logs` (otherwise automatic, hourly, on regular requests). |
 | Backup | Only `dvelop_public_documents_data` is of interest (statistics). The secret key is regenerated automatically if lost; nothing depends on it. |
 | Rotate API key | Create new key in d.velop, edit `.env`, `docker compose up -d`. |
-| Change theme/logo | Edit `PRIMARY_COLOR` / replace `branding/logo.png`, restart (logo is read per request, colour at start). |
+| Change theme/logo | Colour: edit `PRIMARY_COLOR`, `docker compose up -d`. Logo: just replace `branding/logo.png`, no restart; the next page render links the new version and browsers fetch it (assets are cached for a year per version). |
 
 ## 9. Troubleshooting
 

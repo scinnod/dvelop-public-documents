@@ -1,4 +1,22 @@
-"""Derive a Bootstrap-compatible colour set from the single configured primary colour."""
+"""Theme colours derived from PRIMARY_COLOR, and the mounted logo file: both come with a version for cache busting."""
+
+import functools
+import hashlib
+import stat
+from pathlib import Path
+
+from django.conf import settings
+from django.template.loader import render_to_string
+
+LOGO_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".svg": "image/svg+xml",
+}
+LOGO_MAX_BYTES = 2 * 1024 * 1024
 
 
 def _to_rgb(color: str) -> tuple[int, int, int]:
@@ -44,3 +62,25 @@ def palette(primary: str) -> dict[str, str]:
         "link": primary if _luminance(primary) < 0.35 else _mix(primary, black, 0.4),
         "link_hover": _mix(primary, black, 0.25),
     }
+
+
+@functools.cache
+def theme_css(color: str) -> tuple[str, str]:
+    """(css, version) for a primary colour. The colour only changes with the environment, so this renders once."""
+    css = render_to_string("publicdocs/theme.css", palette(color))
+    return css, hashlib.sha256(css.encode()).hexdigest()[:12]
+
+
+def logo_file() -> tuple[Path, str, str] | None:
+    """(path, content type, version) of the usable logo, else None. One stat() call; the logo may change at any time."""
+    path = Path(settings.LOGO_PATH)
+    content_type = LOGO_TYPES.get(path.suffix.lower())
+    if not content_type:
+        return None
+    try:
+        info = path.stat()
+    except OSError:
+        return None
+    if not stat.S_ISREG(info.st_mode) or info.st_size > LOGO_MAX_BYTES:
+        return None
+    return path, content_type, f"{info.st_mtime_ns:x}-{info.st_size:x}"

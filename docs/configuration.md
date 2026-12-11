@@ -86,7 +86,7 @@ Note that a full referrer URL can contain query parameters of the referring page
 | `SITE_NAME` | Application name: page title and header. | `Public documents` |
 | `INSTITUTION_NAME` | Institution name in the footer. | `SITE_NAME` |
 | `PRIMARY_COLOR` | 6-digit hex colour, `#` optional. Drives headings, links, buttons; text colour on it is chosen for contrast. | `0d6efd` |
-| `LOGO_PATH` | Logo file inside the container (png, jpg, gif, webp, svg; ≤ 2 MB). Missing file = no logo. | `/branding/logo.png` |
+| `LOGO_PATH` | Logo file inside the container (png, jpg, gif, webp, svg; ≤ 2 MB). Missing file = no logo. The file may be replaced while the service runs. | `/branding/logo.png` |
 | `IMPRINT_URL`, `IMPRINT_LABEL` | Footer link to the imprint (shown only if the URL is set) and its text. | –, `Impressum` |
 | `PRIVACY_URL`, `PRIVACY_LABEL` | Footer link to the privacy notice and its text. | –, `Datenschutz` |
 | `CONTACT_EMAIL` | Optional contact address in the footer. | – |
