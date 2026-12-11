@@ -1,6 +1,7 @@
 """Small, strict helpers to read configuration from environment variables."""
 
 import os
+import re
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -65,4 +66,18 @@ def env_choice(name: str, default: str, choices: tuple[str, ...]) -> str:
     value = env_str(name, default).lower()
     if value not in choices:
         raise ImproperlyConfigured(f"Environment variable {name} must be one of {', '.join(choices)}; got {value!r}.")
+    return value
+
+
+# BCP 47 language tag, restricted to the practical forms: language (2-3 letters), optional script (4 letters),
+# optional region (2 letters or 3 digits), e.g. de, en-GB, zh-Hant-TW, es-419.
+_LANGUAGE_TAG = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z]{4})?(-([A-Za-z]{2}|[0-9]{3}))?")
+
+
+def env_language(name: str, default: str) -> str:
+    value = env_str(name, default)
+    if not _LANGUAGE_TAG.fullmatch(value):
+        raise ImproperlyConfigured(
+            f"Environment variable {name} must be a language tag such as de, en or en-GB; got {value!r}."
+        )
     return value

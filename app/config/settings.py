@@ -13,7 +13,7 @@ from pathlib import Path
 from django.core.exceptions import ImproperlyConfigured
 from django.utils.csp import CSP
 
-from .envutil import env_bool, env_choice, env_float, env_int, env_list, env_str
+from .envutil import env_bool, env_choice, env_float, env_int, env_language, env_list, env_str
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -142,6 +142,8 @@ LOGGING = {
 SITE_NAME = env_str("SITE_NAME", "Public documents")
 # Shown in the footer; defaults to the site name.
 INSTITUTION_NAME = env_str("INSTITUTION_NAME", SITE_NAME)
+# Language of the texts configured here (site name, institution, footer labels); used for the lang attribute only.
+BRANDING_LANGUAGE = env_language("BRANDING_LANGUAGE", "de")
 # "#" is optional: an unquoted "#" can be taken for a comment by some env file parsers.
 PRIMARY_COLOR = "#" + env_str("PRIMARY_COLOR", "0d6efd").lstrip("#")
 if not re.fullmatch(r"#[0-9a-fA-F]{6}", PRIMARY_COLOR):

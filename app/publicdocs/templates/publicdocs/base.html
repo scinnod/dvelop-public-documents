@@ -1,5 +1,5 @@
 {% load static %}<!doctype html>
-<html lang="en">
+<html lang="{% block lang %}de{% endblock %}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -13,7 +13,7 @@
   <header class="app-header bg-white">
     <div class="container d-flex align-items-center gap-3 py-3">
       {% if has_logo %}<img src="{{ logo_url }}" alt="" class="app-logo">{% endif %}
-      <span class="fs-4 fw-semibold app-title">{{ site_name }}</span>
+      <span class="fs-4 fw-semibold app-title" lang="{{ branding_language }}">{{ site_name }}</span>
     </div>
   </header>
 
@@ -21,7 +21,7 @@
     {% block content %}{% endblock %}
   </main>
 
-  <footer class="border-top bg-white py-3 small text-body-secondary">
+  <footer class="border-top bg-white py-3 small text-body-secondary" lang="{{ branding_language }}">
     <div class="container d-flex flex-wrap gap-3 justify-content-between">
       <span>{{ institution_name }}</span>
       <span class="d-flex gap-3">
@@ -32,7 +32,7 @@
     </div>
     {% if source_url %}
     <div class="container mt-2 text-body-secondary">
-      Powered by <a href="{{ source_url }}" rel="noopener">dvelop-public-documents</a> (open source, Apache-2.0)
+      <span lang="en">Powered by <a href="{{ source_url }}" rel="noopener">dvelop-public-documents</a> (open source, Apache-2.0)</span>
     </div>
     {% endif %}
   </footer>

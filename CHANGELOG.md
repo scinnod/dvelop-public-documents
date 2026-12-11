@@ -9,6 +9,8 @@
   with early purge (failed requests are dropped first); IPv6 rate-limit buckets /56 and larger cache; start-up checks for
   permissive `DOCUMENT_ID_PATTERN`, `ALLOWED_HOSTS=*` and placeholder repository id; real identifiers replaced by placeholders.
 - Bootstrap CSS updated to 5.3.9.
+- `BRANDING_LANGUAGE` (default `de`, validated) sets the language attribute of the configured texts.
+- Pages are marked `lang="de"` (English parts and the status page `lang="en"`), so browsers no longer offer to translate the German pages.
 - Theme CSS rendered once and logo/theme URLs versioned: browsers cache them for a year, a replaced logo is picked up without restart.
 - Optional `STATUS_ALLOWED_IPS` restricts the status page (only) to given client addresses/networks.
 - Container log now records completed, cut-off and aborted transfers with byte counts.

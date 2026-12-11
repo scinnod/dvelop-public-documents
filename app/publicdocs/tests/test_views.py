@@ -470,6 +470,33 @@ class TrailingSlashTests(DmsTestCase):
             self.assertEqual(self.client.get(path).status_code, 302, path)
 
 
+class LanguageMarkupTests(DmsTestCase):
+    def test_error_pages_are_german_with_marked_english_section(self):
+        html = self.client.get("/public/download", {"Q4": "bad"}).content.decode()
+        self.assertIn('<html lang="de">', html)
+        self.assertIn('<div lang="en">', html)
+        self.assertIn("Invalid request", html.split('<div lang="en">')[1])
+        self.assertNotIn("Invalid request", html.split('<div lang="en">')[0])
+
+    @override_settings(STATUS_PASSWORD="correct-horse-battery-staple", STATUS_ALLOW_HTTP=True)
+    def test_status_page_is_marked_english_but_footer_stays_german(self):
+        html = self.client.get(
+            "/public/status", HTTP_AUTHORIZATION=basic("correct-horse-battery-staple")
+        ).content.decode()
+        self.assertIn('<html lang="en">', html)
+        self.assertIn('<footer class="border-top bg-white py-3 small text-body-secondary" lang="de">', html)
+        self.assertIn('<span lang="en">Powered by', html)
+
+
+class BrandingLanguageMarkupTests(DmsTestCase):
+    @override_settings(BRANDING_LANGUAGE="fr")
+    def test_configured_texts_carry_the_branding_language(self):
+        html = self.client.get("/public/download", {"Q4": "bad"}).content.decode()
+        self.assertIn('lang="fr">', html.split("<footer")[1][:200])
+        self.assertIn('app-title" lang="fr">', html)
+        self.assertIn('<html lang="de">', html)  # built-in texts stay German/English
+
+
 class AssetCachingTests(DmsTestCase):
     def page_asset_urls(self):
         html = self.client.get("/public/download", {"Q4": "bad"}).content.decode()
@@ -540,7 +567,7 @@ class MiscViewTests(DmsTestCase):
     )
     def test_names_and_footer_links_are_configurable(self):
         html = self.client.get("/public/download", {"Q4": "bad"}).content.decode()
-        self.assertIn("Invalid request | Portal X</title>", html)
+        self.assertIn("Ungültige Anfrage | Portal X</title>", html)
         self.assertIn("Institution Y", html)
         self.assertIn('<a href="https://example.org/imprint">Legal notice</a>', html)
         self.assertNotIn("Datenschutz", html)

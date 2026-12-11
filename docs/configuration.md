@@ -83,6 +83,7 @@ Note that a full referrer URL can contain query parameters of the referring page
 
 | Variable | Meaning | Default |
 |---|---|---|
+| `BRANDING_LANGUAGE` | Language of the configured texts (`SITE_NAME`, `INSTITUTION_NAME`, footer labels), only used for the `lang` attribute. A language tag: 2–3 letters, optional 4-letter script and 2-letter or 3-digit region (`de`, `en-GB`, `zh-Hant-TW`, `es-419`); anything else stops the start. | `de` |
 | `SITE_NAME` | Application name: page title and header. | `Public documents` |
 | `INSTITUTION_NAME` | Institution name in the footer. | `SITE_NAME` |
 | `PRIMARY_COLOR` | 6-digit hex colour, `#` optional. Drives headings, links, buttons; text colour on it is chosen for contrast. | `0d6efd` |
@@ -93,6 +94,9 @@ Note that a full referrer URL can contain query parameters of the referring page
 | `SOURCE_URL` | Link to the source code, shown in the footer of every page (including the status page). Empty hides it; forks can point to their own repository. | `https://github.com/scinnod/dvelop-public-documents` |
 
 The error page texts (German and English) are not configurable via the environment; see `views.ERROR_TEXTS`.
+Language markup: pages are marked `lang="de"` (German is the main language of the built-in texts); the English half of the error
+pages and the "Powered by" line carry `lang="en"`, and the status page is `lang="en"`. The texts configured here (site name,
+institution, footer labels) carry `BRANDING_LANGUAGE`. Browsers use this markup to decide whether to offer a translation.
 
 ## Network and container runtime
 

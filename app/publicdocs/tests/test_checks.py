@@ -41,6 +41,28 @@ class ConfigurationCheckTests(SimpleTestCase):
             self.assertNotIn("publicdocs.W002", ids())
 
 
+class BrandingLanguageTests(SimpleTestCase):
+    def load(self, value):
+        from config.envutil import env_language
+
+        with mock.patch.dict(os.environ, {"BRANDING_LANGUAGE": value}):
+            return env_language("BRANDING_LANGUAGE", "de")
+
+    def test_valid_language_tags(self):
+        for tag in ("de", "en", "en-GB", "zh-Hant-TW", "sr-Latn", "es-419", "fil"):
+            self.assertEqual(self.load(tag), tag)
+
+    def test_empty_uses_the_default(self):
+        self.assertEqual(self.load(""), "de")
+
+    def test_everything_else_stops_the_start(self):
+        from django.core.exceptions import ImproperlyConfigured
+
+        for bad in ('de"><script>', "d", "deutsch", "de_DE", "de-", "en-GB-x-priv", "de en", "en-12", "../x"):
+            with self.assertRaises(ImproperlyConfigured, msg=bad):
+                self.load(bad)
+
+
 class StatusAllowedIpsSettingTests(SimpleTestCase):
     def load(self, value):
         import importlib

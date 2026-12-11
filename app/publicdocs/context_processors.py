@@ -10,6 +10,7 @@ def branding(request):
     return {
         "site_name": settings.SITE_NAME,
         "institution_name": settings.INSTITUTION_NAME,
+        "branding_language": settings.BRANDING_LANGUAGE,
         "has_logo": logo is not None,
         "logo_url": f"{reverse('logo')}?v={logo[2]}" if logo else "",
         "theme_url": f"{reverse('theme_css')}?v={theme.theme_css(settings.PRIMARY_COLOR)[1]}",

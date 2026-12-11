@@ -1,5 +1,5 @@
 {% extends "publicdocs/base.html" %}
-{% block title %}{{ code }} – {{ title_en }} | {{ site_name }}{% endblock %}
+{% block title %}{{ code }} – {{ title_de }} | {{ site_name }}{% endblock %}
 {% block content %}
 <div class="row justify-content-center">
   <div class="col-lg-8">
@@ -9,8 +9,10 @@
         <h1 class="h3">{{ title_de }}</h1>
         <p class="lead">{{ text_de }}</p>
         <hr>
-        <h2 class="h5 text-body-secondary">{{ title_en }}</h2>
-        <p class="text-body-secondary mb-0">{{ text_en }}</p>
+        <div lang="en">
+          <h2 class="h5 text-body-secondary">{{ title_en }}</h2>
+          <p class="text-body-secondary mb-0">{{ text_en }}</p>
+        </div>
       </div>
     </div>
   </div>
