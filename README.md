@@ -28,6 +28,8 @@ Source code and issue tracker: <https://github.com/scinnod/dvelop-public-documen
 | Request | Result |
 |---|---|
 | `GET /public/download?Q4=<id>` (also `/public/download/?…`) | Document id validated → fetched from DMS (`…/v/current/b/main/c`, else generated PDF `…/b/p1/c`) → streamed as `application/pdf` (`Content-Disposition: attachment` like the legacy portal; configurable). |
+| `GET /public/download/<id>` (with `READABLE_DOWNLOAD_URLS=true`) | Same as above, readable form of the same view for links shared from now on. Only ids matching `DOCUMENT_ID_PATTERN` are served this way; every other path is redirected to the DMS as usual. |
+| `GET /public/link` | Form for link creators: builds the public link (readable form if enabled, otherwise the legacy `?Q4=` form) and checks whether the document is currently available (file name, size). The check is protected exactly like a download (same rate limits, allow-list, concurrency) and is not written to the statistics. Access via `LINK_TOOL_ACCESS`: `off` (default) / `internal` (only `LINK_ALLOWED_IPS`) / `public`. |
 | invalid id | 400 page, DMS is not contacted |
 | unknown / not permitted / not a PDF | 404 page (reason only in the log) |
 | DMS down, login fails | 503 page with `Retry-After` |

@@ -36,8 +36,9 @@ Defaults are shown in the last column; **bold** variables have no default and ar
 
 | Variable | Meaning | Default |
 |---|---|---|
-| `DOCUMENT_ID_PATTERN` | Regular expression the `Q4` value must match completely. Everything else is rejected with HTTP 400 *before* the DMS is contacted. Patterns that would accept `.`, `/`, `%`, `?`, `#`, spaces, line breaks or non-ASCII digits (`\d`!) stop the container at start-up; write `[0-9]`. | `[A-Z]{1,2}[0-9]{6,12}` |
-| `DOCUMENT_ALLOWLIST_FILE` | Optional file with one document id per line (`#` comments). When set, only these ids are served; if the file is unreadable nothing is served. Re-read when the file changes. | – |
+| `DOCUMENT_ID_PATTERN` | Regular expression the `Q4` value (and the `<id>` path segment of the readable URL form) must match completely. Everything else is rejected with HTTP 400 *before* the DMS is contacted. Patterns that would accept an empty id or `.`, `/`, `%`, `?`, `#`, spaces, line breaks or non-ASCII digits (`\d`!) stop the container at start-up; write `[0-9]`. | `[A-Z]{1,2}[0-9]{6,12}` |
+| `READABLE_DOWNLOAD_URLS` | Additionally accept `GET /public/download/<id>` (readable form) next to the legacy `GET /public/download?Q4=<id>` – same view, validation, rate limits, allow-list and log. Only ids that fully match `DOCUMENT_ID_PATTERN` are served this way; any other path is redirected to the DMS web client as before. Intended for links created from now on; existing `?Q4=` links keep working either way. | `false` |
+| `DOCUMENT_ALLOWLIST_FILE` | Optional file with one document id per line (`#` comments). When set, only these ids are served; if the file is unreadable nothing is served. Re-read when the file changes. Also applies to the link tool. | – |
 | `ALLOWED_CONTENT_TYPES` | Content types that may be delivered. Other types are treated as "not available". | `application/pdf` |
 | `CONTENT_DISPOSITION` | `attachment` (download, as the legacy portal) or `inline`. | `attachment` |
 | `CACHE_MAX_AGE` | `Cache-Control: public, max-age=…` of delivered files; `0` = `no-cache`. Note: a withdrawn document may stay visible this long in caches. | `60` |
@@ -49,7 +50,7 @@ Defaults are shown in the last column; **bold** variables have no default and ar
 | Variable | Meaning | Default |
 |---|---|---|
 | `TRUSTED_PROXY_COUNT` | Number of reverse proxies in front that set `X-Forwarded-For` / `X-Forwarded-Proto`. The n-th entry from the right is used (entries further left are client-controlled and ignored). `0` = trust no header, use the TCP peer. **Must match your setup:** too low and all visitors share the proxy's address (one rate-limit bucket); too high (e.g. `1` while the port is reachable without proxy) and clients can forge their address and bypass the per-IP limits. The code default is the fail-safe `0`; `.env.example` sets `1` for the normal proxy setup. A start-up warning appears for `>0` with a published port. | `0` |
-| `RATE_LIMIT_PER_IP` | Per client address (IPv6 per /56), `<count>/<period>` with `s`,`m`,`h`,`d`. Counts every request to `/public/download`. | `60/m` |
+| `RATE_LIMIT_PER_IP` | Per client address (IPv6 per /56), `<count>/<period>` with `s`,`m`,`h`,`d`. Counts every request to `/public/download` (both URL forms) and every availability check via `/public/link`. | `60/m` |
 | `RATE_LIMIT_GLOBAL` | All clients together – protects the DMS. Only counts requests with a valid id that were not already limited per client, so one client cannot use up the budget by sending junk. | `600/m` |
 | `MAX_CONCURRENT_DOWNLOADS` | Downloads streamed at the same time (all clients). Must stay below the gunicorn thread count (16) so that status, health and redirects remain available. | `12` |
 | `MAX_CONCURRENT_PER_IP` | Simultaneous downloads per client (IPv6 per /64). | `3` |
@@ -69,6 +70,19 @@ What is stored per request that reached the DMS: time, document id, outcome, blo
 DMS HTTP status, DMS response time, size (if announced), referrer (per `LOG_REFERRER`), masked IP (optional).
 Not stored: user agent, cookies, full IP (unless prefix is 32/128), invalid or rate-limited requests.
 Note that a full referrer URL can contain query parameters of the referring page; keep this in mind for the data protection documentation.
+
+## Link tool
+
+`/public/link` is a form for link creators: enter a document id, get the public link (readable form if
+`READABLE_DOWNLOAD_URLS` is on, otherwise the legacy `?Q4=` form) and a check whether the document is currently
+available (file name, blob, size, type). The check contacts the DMS like a download would, uses the same
+rate-limit groups and budget, honours `DOCUMENT_ALLOWLIST_FILE` and takes a concurrency slot while it runs; its
+results are not written to the statistics log.
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `LINK_TOOL_ACCESS` | Who may use the tool: `off` = disabled (same 404 as an unknown page), `internal` = only clients in `LINK_ALLOWED_IPS`, `public` = everyone. | `off` |
+| `LINK_ALLOWED_IPS` | Comma separated IP addresses or CIDR networks (IPv4/IPv6) for `internal` mode. Others get the same 404 as when the tool is off, before any counter or DMS contact - so outsiders cannot lock the tool for you. Invalid entries stop the start; `internal` without this list stops the start as well. Relies on the client address derived with `TRUSTED_PROXY_COUNT`. | – |
 
 ## Status page
 

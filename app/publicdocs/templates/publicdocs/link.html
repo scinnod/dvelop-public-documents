@@ -1,0 +1,68 @@
+{% extends "publicdocs/base.html" %}
+{% block title %}Dokument-Link | {{ site_name }}{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-8">
+    <div class="card shadow-sm">
+      <div class="card-body p-4 p-md-5">
+        <h1 class="h3">Dokument-Link erzeugen</h1>
+        <p class="lead">Geben Sie eine Dokumenten-ID ein: Wir erzeugen den zugehörigen Link und prüfen, ob das Dokument abrufbar ist.</p>
+        <p class="small text-body-secondary">Hinweis: Hier wird lediglich festgestellt, ob das Dokument derzeit abrufbar ist. Die Verfügbarkeit selbst hängt allein von der Freigabe im Dokumentensystem ab.</p>
+
+        <form method="get" class="row g-2">
+          <div class="col-sm">
+            <label for="doc" class="visually-hidden">Dokumenten-ID</label>
+            <input type="text" class="form-control font-monospace" id="doc" name="doc" value="{{ document_id }}"
+                   maxlength="64" autocomplete="off" spellcheck="false" placeholder="P000012345" required>
+          </div>
+          <div class="col-sm-auto">
+            <button type="submit" class="btn btn-primary">Link erzeugen</button>
+          </div>
+        </form>
+        <p class="small text-body-secondary mt-2 mb-0" lang="en">Enter a document id to build its public link and check availability. The check only reports the current status; availability depends on the document's release in the DMS.</p>
+
+        {% if invalid_id %}
+        <div class="alert alert-danger mt-4 mb-0" role="alert">
+          <strong>Ungültige Dokumenten-ID.</strong> Die ID entspricht nicht dem erwarteten Format.
+        </div>
+        {% elif document_id %}
+          {% if upstream_error %}
+          <div class="alert alert-warning mt-4" role="alert">
+            <strong>Dokumentenserver vorübergehend nicht erreichbar.</strong>
+            Die Verfügbarkeit konnte nicht geprüft werden; bitte später erneut versuchen.
+          </div>
+          {% elif available %}
+          <div class="alert alert-success mt-4" role="alert">
+            <strong>Dokument ist verfügbar.</strong>
+          </div>
+          {% else %}
+          <div class="alert alert-danger mt-4" role="alert">
+            <strong>Dokument ist derzeit nicht verfügbar.</strong>
+            Es existiert nicht, ist nicht öffentlich zugänglich oder liegt in keinem unterstützten Format vor.
+          </div>
+          {% endif %}
+
+          {% if available %}
+          <dl class="row mt-3">
+            <dt class="col-sm-4">Titel / Datei</dt>
+            <dd class="col-sm-8 font-monospace">{{ filename }}</dd>
+            <dt class="col-sm-4">Blob</dt>
+            <dd class="col-sm-8">{{ blob }}</dd>
+            <dt class="col-sm-4">Größe</dt>
+            <dd class="col-sm-8">{% if size %}{{ size|filesizeformat }}{% else %}unbekannt{% endif %}</dd>
+            <dt class="col-sm-4">Typ</dt>
+            <dd class="col-sm-8">{{ content_type }}</dd>
+          </dl>
+          {% endif %}
+
+          <label class="form-label mt-2" for="link">Öffentlicher Link</label>
+          <input type="text" class="form-control font-monospace" id="link" value="{{ link }}" readonly>
+          <p class="small text-body-secondary mt-2 mb-0">
+            {% if readable_urls %}Lesbare URL-Form (READABLE_DOWNLOAD_URLS).{% else %}Legacy-Form mit Q4-Parameter; die lesbare Form kann mit READABLE_DOWNLOAD_URLS aktiviert werden.{% endif %}
+          </p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

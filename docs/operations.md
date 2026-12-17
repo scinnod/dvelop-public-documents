@@ -180,6 +180,11 @@ The service refuses to start if the redirect host is also in `ALLOWED_HOSTS` (it
    (the service itself must never answer for the DMS host), or accept that those few links stop working with the
    DMS update that removes the SOAP interface.
 5. When stable, set `REDIRECT_PERMANENT=true`.
+6. For documents that are newly shared, consider `READABLE_DOWNLOAD_URLS=true`: links of the form
+   `https://d3web.jade-hs.de/public/download/P000012345` (same view, same protection as `?Q4=`); every other path
+   keeps being redirected to the DMS. The form at `/public/link` builds such links and checks availability
+   (file name, size) before you publish them – enable it with `LINK_TOOL_ACCESS=internal` plus
+   `LINK_ALLOWED_IPS` (recommended) or `LINK_TOOL_ACCESS=public`.
 
 ## 6. Status page
 

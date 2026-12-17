@@ -6,6 +6,7 @@ import logging
 import re
 import threading
 from pathlib import Path
+from urllib.parse import quote
 
 from django.conf import settings
 from django.db import DatabaseError, connection
@@ -18,6 +19,7 @@ from django.http import (
     StreamingHttpResponse,
 )
 from django.shortcuts import render
+from django.utils.csp import CSP
 from django.utils.http import content_disposition_header
 from django.views.decorators.csp import csp_override
 from django_ratelimit import ALL
@@ -173,7 +175,7 @@ def valid_document_id(value: str) -> bool:
 @get_only
 @csp_override({})
 def download(request):
-    """Deliver one public document: /public/download?Q4=<document id>."""
+    """Deliver one public document: /public/download?Q4=<document id> (legacy form)."""
     # Order matters: the per-client limit comes first and the global limit only counts requests that
     # would reach the DMS, so one client sending junk cannot use up the budget of everybody else.
     if _limited(request, "download-ip", "ip", settings.RATE_LIMIT_PER_IP):
@@ -182,7 +184,31 @@ def download(request):
     values = request.GET.getlist("Q4")
     if len(values) != 1 or not valid_document_id(values[0]):
         return error_page(request, 400)
-    document_id = values[0]
+    return _deliver(request, values[0])
+
+
+@csp_override({})
+def download_by_id(request, document_id):
+    """
+    Deliver one public document: /public/download/<document id> (readable form, READABLE_DOWNLOAD_URLS).
+
+    Only ids that fully match DOCUMENT_ID_PATTERN reach this view at all; anything else is handled by
+    the catch-all redirect to the DMS web client. While the feature is switched off the request is
+    passed to that redirect unchanged (any method), exactly as before this route existed.
+    """
+    if not settings.READABLE_DOWNLOAD_URLS:
+        return redirect_other(request)
+    if request.method != "GET":
+        return error_page(request, 405, {"Allow": "GET"})
+    if _limited(request, "download-ip", "ip", settings.RATE_LIMIT_PER_IP):
+        return error_page(request, 429, {"Retry-After": "60"})
+    if not valid_document_id(document_id):
+        return error_page(request, 400)
+    return _deliver(request, document_id)
+
+
+def _deliver(request, document_id: str):
+    """Shared delivery path of both download URLs: allow-list, global limit, DMS fetch, streaming."""
     if not is_listed(document_id):
         logger.info("download doc=%s rejected: not in allow-list", document_id)
         return error_page(request, 404)
@@ -232,6 +258,100 @@ def download(request):
     return response
 
 
+# The link form needs form-action 'self'; everything else stays as strict as the global policy.
+LINK_CSP = {
+    "default-src": [CSP.NONE],
+    "style-src": [CSP.SELF],
+    "img-src": [CSP.SELF],
+    "base-uri": [CSP.NONE],
+    "form-action": [CSP.SELF],
+    "frame-ancestors": [CSP.NONE],
+}
+
+
+def public_link(request, document_id: str) -> str:
+    """Absolute URL of a document: the readable form if enabled, otherwise the legacy ?Q4= form."""
+    if settings.READABLE_DOWNLOAD_URLS:
+        path = f"/public/download/{quote(document_id, safe='')}"
+    else:
+        path = f"/public/download?Q4={quote(document_id, safe='')}"
+    scheme = "https" if is_https(request) else "http"
+    return f"{scheme}://{request.get_host()}{path}"
+
+
+@get_only
+@csp_override(LINK_CSP)
+def link_builder(request):
+    """
+    Form for link creators: /public/link?doc=<id> builds the public link and checks availability.
+
+    LINK_TOOL_ACCESS decides who may use it at all: off (default) answers 404, internal only the
+    clients in LINK_ALLOWED_IPS (others get the same 404, before any counter or DMS contact - as
+    with the status page), public everyone. The check itself contacts the DMS exactly like a
+    download would, so it runs through the same protective path and the same rate-limit groups and
+    concurrency budget - it cannot be used to bypass or extend any of them. Checks are deliberately
+    not written to the statistics log (they are not downloads); they appear in the container log
+    only. What the check reveals (availability and file name) is no more than the public download
+    itself reveals.
+    """
+    if settings.LINK_TOOL_ACCESS == "off":
+        return error_page(request, 404)
+    if settings.LINK_TOOL_ACCESS == "internal" and not _client_in_networks(request, settings.LINK_ALLOWED_NETWORKS):
+        return error_page(request, 404)
+    context = {"document_id": "", "link": "", "readable_urls": settings.READABLE_DOWNLOAD_URLS}
+    values = request.GET.getlist("doc")
+    if not values:
+        return _link_page(request, context)
+
+    # Any request that carries an id counts against the per-client download budget, as with ?Q4=.
+    if _limited(request, "download-ip", "ip", settings.RATE_LIMIT_PER_IP):
+        return error_page(request, 429, {"Retry-After": "60"})
+    if len(values) != 1 or not valid_document_id(values[0]):
+        context["invalid_id"] = True
+        return _link_page(request, context)
+
+    document_id = values[0]
+    context["document_id"] = document_id
+    context["link"] = public_link(request, document_id)
+
+    if not is_listed(document_id):
+        logger.info("link check doc=%s rejected: not in allow-list", document_id)
+        context["available"] = False
+        return _link_page(request, context)
+    if _limited(request, "download-global", _global_key, settings.RATE_LIMIT_GLOBAL):
+        return error_page(request, 429, {"Retry-After": "60"})
+
+    ip = client_ip(request)
+    if not gate.acquire(ip):
+        return error_page(request, 429, {"Retry-After": "5"})
+    try:
+        stream = dms.get_client().fetch(document_id)
+    except dms.DocumentUnavailable as exc:
+        logger.info("link check doc=%s outcome=%s upstream=%s", document_id, exc.outcome, exc.upstream_status)
+        context["available"] = False
+    except dms.UpstreamUnavailable as exc:
+        logger.warning("link check doc=%s outcome=upstream_error: %s", document_id, exc)
+        context["upstream_error"] = True
+    else:
+        stream.close()  # only the metadata is of interest here, not the body
+        context.update(
+            available=True,
+            filename=stream.filename,
+            blob=stream.blob,
+            size=stream.size,
+            content_type=stream.content_type,
+        )
+    finally:
+        gate.release(ip)
+    return _link_page(request, context)
+
+
+def _link_page(request, context):
+    response = render(request, "publicdocs/link.html", context)
+    response["Cache-Control"] = "no-store"
+    return response
+
+
 def _status_authorized(request) -> bool:
     header = request.headers.get("Authorization", "")
     scheme, _, token = header.partition(" ")
@@ -244,9 +364,9 @@ def _status_authorized(request) -> bool:
     return hmac.compare_digest(password.encode(), settings.STATUS_PASSWORD.encode())
 
 
-def _client_allowed(request) -> bool:
+def _client_in_networks(request, networks) -> bool:
     address = ipaddress.ip_address(client_ip(request))
-    return any(address in network for network in settings.STATUS_ALLOWED_NETWORKS if network.version == address.version)
+    return any(address in network for network in networks if network.version == address.version)
 
 
 STATUS_CHALLENGE = {"WWW-Authenticate": 'Basic realm="Status", charset="UTF-8"'}
@@ -258,7 +378,7 @@ def status(request):
     if not settings.STATUS_PASSWORD:
         return error_page(request, 404)
     # Checked first: addresses outside the allowed networks reach neither the counters nor the password check.
-    if settings.STATUS_ALLOWED_NETWORKS and not _client_allowed(request):
+    if settings.STATUS_ALLOWED_NETWORKS and not _client_in_networks(request, settings.STATUS_ALLOWED_NETWORKS):
         return error_page(request, 404)
     if _limited(request, "status", "ip", STATUS_RATE):
         return error_page(request, 429, {"Retry-After": "60"})
@@ -333,7 +453,7 @@ def theme_css(request):
     return response
 
 
-def redirect_other(request, path):
+def redirect_other(request, path=""):
     """Everything this service does not handle belongs to the DMS web client."""
     target = settings.REDIRECT_BASE_URL + request.get_full_path()
     preserve = request.method not in ("GET", "HEAD")

@@ -104,6 +104,73 @@ class DownloadTests(DmsTestCase):
         self.assertEqual(self.fake.requests, [])
 
 
+class ReadableUrlTests(DmsTestCase):
+    """The readable URL form /public/download/<id> (opt-in via READABLE_DOWNLOAD_URLS)."""
+
+    @override_settings(READABLE_DOWNLOAD_URLS=True)
+    def test_serves_the_document_like_the_legacy_url(self):
+        self.fake.add_pdf(DOC, filename="Organigramm-P.PDF")
+        response = self.client.get(f"/public/download/{DOC}")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.get_body(response), PDF)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertEqual(response["Content-Disposition"], 'attachment; filename="Organigramm-P.PDF"')
+        self.assertEqual(response["Content-Length"], str(len(PDF)))
+        row = DownloadLog.objects.get()
+        self.assertEqual((row.document_id, row.outcome, row.blob), (DOC, "ok", "main"))
+
+    @override_settings(READABLE_DOWNLOAD_URLS=True)
+    def test_trailing_slash_variant(self):
+        self.fake.add_pdf(DOC)
+        self.assertEqual(self.client.get(f"/public/download/{DOC}/").status_code, 200)
+
+    def test_disabled_by_default_the_path_is_redirected_to_the_dms(self):
+        for method in ("get", "post"):
+            response = getattr(self.client, method)(f"/public/download/{DOC}")
+            self.assertEqual(response.status_code, 302 if method == "get" else 307, method)
+            self.assertEqual(response["Location"], f"https://dms.example.org/public/download/{DOC}")
+        self.assertEqual(self.fake.requests, [])
+
+    @override_settings(READABLE_DOWNLOAD_URLS=True)
+    def test_ids_that_do_not_match_the_pattern_are_redirected_to_the_dms(self):
+        for path in [
+            f"/public/download/{DOC.lower()}",
+            "/public/download/XYZ",
+            "/public/download/P1",
+            f"/public/download/{DOC}%2fx",  # decoded to a slash: no id of its own
+            "/public/download//",
+            "/public/download/../identityprovider/login",
+        ]:
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 302, path)
+            self.assertTrue(response["Location"].startswith("https://dms.example.org/public/download/"), path)
+        self.assertEqual(self.fake.requests, [])
+
+    @override_settings(READABLE_DOWNLOAD_URLS=True, RATE_LIMIT_PER_IP="2/d")
+    def test_both_url_forms_share_one_per_client_budget(self):
+        self.fake.add_pdf(DOC)
+        self.get_body(self.client.get(URL, {"Q4": DOC}))
+        self.get_body(self.client.get(f"/public/download/{DOC}"))
+        self.assertEqual(self.client.get(f"/public/download/{DOC}").status_code, 429)
+        self.assertEqual(self.client.get(URL, {"Q4": DOC}).status_code, 429)
+
+    @override_settings(READABLE_DOWNLOAD_URLS=True)
+    def test_unknown_document_and_dms_error_behave_like_the_legacy_url(self):
+        self.assertEqual(self.client.get(f"/public/download/{DOC}").status_code, 404)
+        self.assertEqual(DownloadLog.objects.get().outcome, "not_found")
+        self.fake.add_status(DOC, "main", 500)
+        response = self.client.get(f"/public/download/{DOC}")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response["Retry-After"], "60")
+
+    @override_settings(READABLE_DOWNLOAD_URLS=True)
+    def test_only_get_is_allowed(self):
+        response = self.client.post(f"/public/download/{DOC}")
+        self.assertEqual(response.status_code, 405)
+        self.assertEqual(response["Allow"], "GET")
+        self.assertEqual(self.fake.requests, [])
+
+
 class InvalidInputTests(DmsTestCase):
     def assert_rejected(self, query):
         response = self.client.get(URL, query)
@@ -451,6 +518,141 @@ class StatusTests(DmsTestCase):
 
     def test_empty_database(self):
         self.assertEqual(self.get_status(STATUS_PW).status_code, 200)
+
+
+@override_settings(LINK_TOOL_ACCESS="public")
+class LinkToolTests(DmsTestCase):
+    """The link form /public/link: builds the public link and checks availability."""
+
+    def get_link(self, query=None, **extra):
+        return self.client.get("/public/link", query or {}, **extra)
+
+    def test_form_is_shown_without_contacting_the_dms(self):
+        response = self.get_link()
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Dokument-Link")
+        self.assertEqual(response["Cache-Control"], "no-store")
+        self.assertIn("form-action 'self'", response["Content-Security-Policy"])
+        self.assertEqual(self.fake.requests, [])
+        self.assertEqual(DownloadLog.objects.count(), 0)
+
+    def test_trailing_slash_variant(self):
+        self.assertEqual(self.get_link().status_code, 200)
+        self.assertEqual(self.client.get("/public/link/").status_code, 200)
+
+    def test_invalid_ids_are_rejected_without_contacting_the_dms(self):
+        for query in ({"doc": ""}, {"doc": "junk"}, {"doc": DOC + " x"}, {"doc": [DOC, "P000000002"]}):
+            response = self.get_link(query)
+            self.assertEqual(response.status_code, 200, query)
+            self.assertContains(response, "Ungültige Dokumenten-ID", msg_prefix=str(query))
+        self.assertEqual(self.fake.requests, [], "DMS must not be contacted for invalid input")
+        self.assertEqual(DownloadLog.objects.count(), 0)
+
+    def test_available_document_with_the_legacy_url(self):
+        self.fake.add_pdf(DOC, filename="Organigramm-P.PDF")
+        response = self.get_link({"doc": DOC})
+        self.assertContains(response, "Dokument ist verfügbar")
+        self.assertContains(response, "Organigramm-P.PDF")
+        self.assertContains(response, "application/pdf")
+        self.assertContains(response, f"http://testserver/public/download?Q4={DOC}")
+        self.assertEqual(len(self.fake.document_requests()), 1)
+        self.assertEqual(DownloadLog.objects.count(), 0, "checks are not downloads and are not logged")
+
+    @override_settings(READABLE_DOWNLOAD_URLS=True)
+    def test_available_document_with_the_readable_url(self):
+        self.fake.add_pdf(DOC)
+        response = self.get_link({"doc": DOC})
+        self.assertContains(response, f"http://testserver/public/download/{DOC}")
+
+    @override_settings(READABLE_DOWNLOAD_URLS=True, TRUSTED_PROXY_COUNT=1)
+    def test_link_uses_https_as_reported_by_the_trusted_proxy(self):
+        response = self.get_link({"doc": DOC}, HTTP_X_FORWARDED_PROTO="https")
+        self.assertContains(response, f"https://testserver/public/download/{DOC}")
+
+    def test_unavailable_document(self):
+        response = self.get_link({"doc": "P000000001"})
+        self.assertContains(response, "Dokument ist derzeit nicht verfügbar")
+        self.assertContains(response, "http://testserver/public/download?Q4=P000000001")
+        self.assertEqual(DownloadLog.objects.count(), 0)
+
+    def test_allowlist_is_respected_without_contacting_the_dms(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "allow.txt")
+            path.write_text("P000012346\n")
+            with override_settings(DOCUMENT_ALLOWLIST_FILE=str(path)):
+                response = self.get_link({"doc": DOC})
+                self.assertContains(response, "Dokument ist derzeit nicht verfügbar")
+                self.assertEqual(self.fake.requests, [])
+
+    def test_dms_error_is_reported_as_temporarily_unavailable(self):
+        self.fake.add_status(DOC, "main", 500)
+        response = self.get_link({"doc": DOC})
+        self.assertContains(response, "vorübergehend nicht erreichbar")
+
+    @override_settings(RATE_LIMIT_PER_IP="2/d")
+    def test_checks_share_the_download_budget(self):
+        self.fake.add_pdf(DOC)
+        self.get_link({"doc": DOC})
+        self.get_link({"doc": DOC})
+        self.assertEqual(self.get_link({"doc": DOC}).status_code, 429)
+        self.assertEqual(self.client.get(URL, {"Q4": DOC}).status_code, 429)
+
+    @override_settings(RATE_LIMIT_PER_IP="1/d", RATE_LIMIT_GLOBAL="1000/d")
+    def test_checks_count_toward_the_global_limit_only_when_valid(self):
+        self.fake.add_pdf(DOC)
+        for _ in range(5):
+            self.get_link({"doc": "junk"}, REMOTE_ADDR="198.51.100.1")
+        self.get_link({"doc": DOC}, REMOTE_ADDR="198.51.100.2")
+
+    @override_settings(MAX_CONCURRENT_PER_IP=1)
+    def test_check_releases_its_slot(self):
+        self.fake.add_pdf(DOC)
+        self.get_link({"doc": DOC})
+        response = self.client.get(URL, {"Q4": DOC}, REMOTE_ADDR="127.0.0.1")
+        self.assertEqual(response.status_code, 200)
+        self.get_body(response)
+
+    def test_only_get_is_allowed(self):
+        response = self.client.post("/public/link", {"doc": DOC})
+        self.assertEqual(response.status_code, 405)
+        self.assertEqual(response["Allow"], "GET")
+        self.assertEqual(self.fake.requests, [])
+
+
+class LinkToolAccessTests(DmsTestCase):
+    def test_disabled_by_default(self):
+        for query in (None, {"doc": DOC}):
+            response = self.client.get("/public/link", query or {})
+            self.assertEqual(response.status_code, 404, query)
+        self.assertEqual(self.fake.requests, [])
+
+    @override_settings(LINK_TOOL_ACCESS="public")
+    def test_public_mode_answers_the_form(self):
+        self.assertEqual(self.client.get("/public/link").status_code, 200)
+
+    @override_settings(
+        LINK_TOOL_ACCESS="internal",
+        LINK_ALLOWED_NETWORKS=[ipaddress.ip_network("203.0.113.0/24")],
+        TRUSTED_PROXY_COUNT=1,
+    )
+    def test_internal_mode_only_allows_listed_networks(self):
+        self.fake.add_pdf(DOC)
+        allowed = self.client.get("/public/link", {"doc": DOC}, HTTP_X_FORWARDED_FOR="203.0.113.7")
+        self.assertEqual(allowed.status_code, 200)
+        self.assertContains(allowed, "Dokument ist verfügbar")
+        for ip in ("198.51.100.5", "203.0.114.1"):
+            denied = self.client.get("/public/link", {"doc": DOC}, HTTP_X_FORWARDED_FOR=ip)
+            self.assertEqual(denied.status_code, 404, ip)
+        # outsiders never reach the DMS or any counter
+        self.assertEqual(len(self.fake.document_requests()), 1)
+
+    @override_settings(
+        LINK_TOOL_ACCESS="internal",
+        LINK_ALLOWED_NETWORKS=[ipaddress.ip_network("203.0.113.0/24")],
+        TRUSTED_PROXY_COUNT=1,
+    )
+    def test_internal_mode_covers_only_the_link_tool(self):
+        self.assertEqual(self.client.get("/public/download", {"Q4": "bad"}).status_code, 400)
 
 
 class TrailingSlashTests(DmsTestCase):

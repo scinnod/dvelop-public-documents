@@ -180,6 +180,10 @@ try:
 except re.error as exc:
     raise ImproperlyConfigured(f"DOCUMENT_ID_PATTERN is not a valid regular expression: {exc}") from exc
 DOCUMENT_ALLOWLIST_FILE = env_str("DOCUMENT_ALLOWLIST_FILE")
+# Additionally accept the readable URL form /public/download/<document id> next to the legacy
+# /public/download?Q4=<id>. Default false = status quo: only the legacy URL, other paths are
+# redirected to the DMS web client as before.
+READABLE_DOWNLOAD_URLS = env_bool("READABLE_DOWNLOAD_URLS", False)
 ALLOWED_CONTENT_TYPES = [t.lower() for t in env_list("ALLOWED_CONTENT_TYPES", "application/pdf")]
 CONTENT_DISPOSITION = env_choice("CONTENT_DISPOSITION", "attachment", ("attachment", "inline"))
 CACHE_MAX_AGE = env_int("CACHE_MAX_AGE", 60, minimum=0)
@@ -225,6 +229,18 @@ LOG_IP_ENABLED = env_bool("LOG_IP_ENABLED", False)
 LOG_IPV4_PREFIX = env_int("LOG_IPV4_PREFIX", 24, minimum=0, maximum=32)
 LOG_IPV6_PREFIX = env_int("LOG_IPV6_PREFIX", 48, minimum=0, maximum=128)
 LOG_REFERRER = env_choice("LOG_REFERRER", "full", ("none", "origin", "path", "full"))
+
+# --- link tool (/public/link) ------------------------------------------------
+# off = tool disabled (404, the fail-safe default); internal = only clients in LINK_ALLOWED_IPS may
+# use it; public = everyone. Whatever the mode, the availability check runs through the same
+# protections as a download (same rate-limit groups, allow-list, concurrency gate).
+LINK_TOOL_ACCESS = env_choice("LINK_TOOL_ACCESS", "off", ("off", "internal", "public"))
+try:
+    LINK_ALLOWED_NETWORKS = [ipaddress.ip_network(item, strict=False) for item in env_list("LINK_ALLOWED_IPS")]
+except ValueError as exc:
+    raise ImproperlyConfigured(
+        f"LINK_ALLOWED_IPS must be a comma separated list of IP addresses or CIDR networks: {exc}"
+    ) from exc
 
 # --- status page ---------------------------------------------------------------
 # Empty password = status page disabled. Any user name is accepted.

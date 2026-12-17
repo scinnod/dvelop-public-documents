@@ -1,3 +1,4 @@
+import ipaddress
 import os
 from unittest import mock
 
@@ -32,6 +33,20 @@ class ConfigurationCheckTests(SimpleTestCase):
                 self.assertIn("publicdocs.E008", ids(), pattern)
         with override_settings(DOCUMENT_ID_PATTERN=r"[A-Z]{1,2}[0-9]{6,12}"):
             self.assertNotIn("publicdocs.E008", ids())
+
+    def test_pattern_matching_an_empty_id_is_an_error(self):
+        with override_settings(DOCUMENT_ID_PATTERN=r"[A-Z]*"):
+            self.assertIn("publicdocs.E009", ids())
+        with override_settings(DOCUMENT_ID_PATTERN=r"[A-Z]+"):
+            self.assertNotIn("publicdocs.E009", ids())
+
+    def test_internal_link_tool_without_networks_is_an_error(self):
+        with override_settings(LINK_TOOL_ACCESS="internal"):
+            self.assertIn("publicdocs.E010", ids())
+        with override_settings(
+            LINK_TOOL_ACCESS="internal", LINK_ALLOWED_NETWORKS=[ipaddress.ip_network("203.0.113.0/24")]
+        ):
+            self.assertNotIn("publicdocs.E010", ids())
 
     @override_settings(TRUSTED_PROXY_COUNT=1)
     def test_warns_about_trusted_proxy_with_published_port(self):

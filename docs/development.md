@@ -17,7 +17,7 @@
     ├── config/                        settings (env driven), urls, wsgi, test_settings
     └── publicdocs/
         ├── dms.py          d.velop client: login/session cache, blob download, error mapping
-        ├── views.py        download, status, health, logo, theme.css, catch-all redirect, error pages
+        ├── views.py        download (legacy ?Q4= and readable /<id> form), link tool, status, health, logo, theme.css, catch-all redirect, error pages
         ├── downloads.py    caps on concurrent downloads and download duration
         ├── logbook.py      writing/purging (retention + rolling row limit) the log, statistics for the status page
         ├── netutils.py     client IP from X-Forwarded-For, IP masking, Referer handling
@@ -31,6 +31,10 @@
 
 ## Request flow (`/public/download?Q4=<id>`)
 
+Both URL forms of the download (`?Q4=` and, with `READABLE_DOWNLOAD_URLS`, `/public/download/<id>`)
+end up in the same view code; the route for the readable form embeds `DOCUMENT_ID_PATTERN`, so ids
+that do not match are redirected to the DMS like any other path instead of being served.
+
 1. Only `GET`; per-client `django-ratelimit` counter (client IP from `netutils.client_ip`).
 2. `Q4` exactly once and a *full* match of `DOCUMENT_ID_PATTERN` → else 400, **no DMS call, no DB row**.
 3. Optional allow-list; then the global counter (only valid, not-yet-limited requests count) and the download slot (`downloads.gate`).
@@ -42,6 +46,15 @@
    Django closes the upstream response), 404 page (not found / forbidden / unsupported) or 503 page.
 
 Everything else is the catch-all redirect in `urls.py` (must stay the last pattern).
+
+The link tool (`/public/link`, `views.link_builder`) is a GET form that builds the public link for an entered
+document id and checks availability. `LINK_TOOL_ACCESS` gates who may use it (`off` = 404, default; `internal` =
+only clients in `LINK_ALLOWED_IPS`, outsiders get the 404 before any counter or DMS contact; `public` = everyone).
+The check runs `DmsClient.fetch()` exactly like a download (including
+allow-list, global rate limit and a concurrency slot, which is released immediately after the metadata has
+been read), and it uses the *same* per-client and global rate-limit groups as the download – so checks and
+downloads share one budget and the tool cannot be used to multiply DMS requests. Checks are intentionally not
+written to `DownloadLog` (they are not downloads); they appear in the container log only.
 
 ## d.velop API references
 
@@ -91,7 +104,7 @@ IdentityProvider login, session validation, `main`/`p1` blobs and error statuses
 | File | Covers |
 |---|---|
 | `test_dms.py` | login (API key / basic), session reuse, renewal, forced re-login, login back-off, main→p1 fallback, 403/404/5xx/network mapping, content-type filtering, file-name sanitising |
-| `test_views.py` | delivery headers, logging (+IP masking, referrer), invalid/manipulated ids, allow-list, per-IP and global rate limit incl. forged `X-Forwarded-For` and junk-flood fairness, concurrency/duration caps, retention and rolling row-limit purge, redirects (query, open-redirect attempts, methods), status page (HTTPS-only, password, lock-out) and statistics, health, theme colour, logo, security headers |
+| `test_views.py` | delivery headers, logging (+IP masking, referrer), invalid/manipulated ids, allow-list, per-IP and global rate limit incl. forged `X-Forwarded-For` and junk-flood fairness, concurrency/duration caps, retention and rolling row-limit purge, redirects (query, open-redirect attempts, methods), readable URL form (opt-in, shared budget, non-matching ids redirected), link tool (form, availability check, shared rate-limit budget, allow-list, slot release), status page (HTTPS-only, password, lock-out) and statistics, health, theme colour, logo, security headers |
 | `test_checks.py` | start-up configuration checks (password length, placeholder, `*` host, permissive id pattern, proxy warning) |
 | `test_netutils.py` | trusted-proxy IP selection and `X-Forwarded-Proto`, masking, referrer modes (full/path/origin/none) |
 

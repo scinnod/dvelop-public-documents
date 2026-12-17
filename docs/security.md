@@ -7,14 +7,16 @@ any validation. Scope: the code in this repository as of the version in `CHANGEL
 ## 1. Purpose and scope
 
 The service lets anonymous visitors download selected d.velop DMS documents through stable links
-(`/public/download?Q4=<document id>`). It replaces a discontinued SOAP-based tool. It talks to the DMS only via the
+(`/public/download?Q4=<document id>`, optionally also the readable form `/public/download/<document id>`).
+It replaces a discontinued SOAP-based tool. It talks to the DMS only via the
 documented REST API, with one technical user. It has no user accounts, no sessions and no write access to the DMS.
 
 ## 2. Features
 
 | Area | Behaviour |
 |---|---|
-| Download | `GET /public/download?Q4=<id>`: validates the id, fetches `…/dms/r/<repo>/o2/<id>/v/current/b/main/c` (original) and falls back to `…/b/p1/c` (generated PDF), streams the result. Only allowed content types (default `application/pdf`) are delivered. |
+| Download | `GET /public/download?Q4=<id>` (and, with `READABLE_DOWNLOAD_URLS`, `GET /public/download/<id>`; same view): validates the id, fetches `…/dms/r/<repo>/o2/<id>/v/current/b/main/c` (original) and falls back to `…/b/p1/c` (generated PDF), streams the result. Only allowed content types (default `application/pdf`) are delivered. Non-matching path segments are redirected to the DMS like any other path. |
+| Link tool | `GET /public/link`: form that builds the public link for a document id and checks availability (file name, size). Access via `LINK_TOOL_ACCESS`: `off` (default, 404), `internal` (only clients in `LINK_ALLOWED_IPS`; outsiders get the 404 before any counter or DMS contact), `public`. The check runs through the same validation, allow-list, rate limits and concurrency caps as a download and shares its budget; it is not password protected because it reveals nothing the public download would not. Results are not written to the statistics log. |
 | DMS authentication | API key of the technical user is exchanged at the IdentityProvider for a session id (cached, renewed before expiry, one re-login on rejection, back-off after failed logins). Username/password is supported as an alternative. |
 | Error handling | Invalid id: 400. Unknown, not permitted or non-PDF: 404 (indistinguishable to the visitor). DMS down: 503. Rate limit or concurrency limit: 429. All with bilingual (DE/EN) pages. |
 | Other paths | Redirected to the DMS web client (`DMS_BASE_URL`, optionally `REDIRECT_BASE_URL`), keeping path and query. |
@@ -47,15 +49,17 @@ Internet ──TLS──> reverse proxy ──HTTP──> container (gunicorn, 1
 | Availability of this service | Slow or numerous clients | Same limits; buffering proxy with send timeout recommended |
 | Personal data in the log | Over-collection | IP off by default and masked; referrer detail configurable; retention and row limit |
 | Status page | Password guessing / sniffing | Disabled by default, ≥ 16 chars, HTTPS only, lock-out, rate limit, optional `STATUS_ALLOWED_IPS` (outsiders get a 404 before any counter or password check, so they cannot lock the page) |
+| Link tool | Availability probing, DMS load | Disabled by default (`LINK_TOOL_ACCESS=off`); `internal` restricts to `LINK_ALLOWED_IPS` (same 404 for outsiders); the check shares the download rate-limit budget, allow-list and concurrency caps |
 
 ## 5. Implemented controls (verified by tests unless noted)
 
-- **Input:** `Q4` exactly once, full regex match (default `[A-Z]{1,2}[0-9]{6,12}`, max. 64 chars) before any DMS contact.
-  A start-up check refuses patterns that would admit dots, slashes, `%`, `?`, `#`, spaces, line breaks, backslashes or non-ASCII digits.
+- **Input:** `Q4` exactly once (or, on the readable URL, the path segment selected by the same pattern), full regex match
+  (default `[A-Z]{1,2}[0-9]{6,12}`, max. 64 chars) before any DMS contact. A start-up check refuses patterns that would
+  admit an empty id, dots, slashes, `%`, `?`, `#`, spaces, line breaks, backslashes or non-ASCII digits.
 - **URL construction:** fixed host, repository and path template; id percent-quoted; upstream redirects never followed (no SSRF primitive).
 - **Redirect:** target host fixed by configuration; path always begins with `/`; `//host` tricks stay on the DMS host. A redirect loop is rejected at start-up.
 - **Host header:** validated on every request against `ALLOWED_HOSTS` (`*` is rejected).
-- **Rate limiting:** per client (IPv6 per /56) and global; global counts only valid, non-limited requests. Client address from the right-most trusted `X-Forwarded-For` entry; entries with ports are handled; fail-safe default of no trusted proxy.
+- **Rate limiting:** per client (IPv6 per /56) and global; global counts only valid, non-limited requests. Client address from the right-most trusted `X-Forwarded-For` entry; entries with ports are handled; fail-safe default of no trusted proxy. Link tool checks use the same groups as downloads and therefore the same budget.
 - **Concurrency:** caps on total and per-client simultaneous downloads and on one download's duration; slots are always released.
 - **Output:** relayed type is the validated allow-listed value (not the raw upstream header), `nosniff`, sanitised file name, upstream headers/cookies not forwarded.
 - **Pages:** Django auto-escaping, no `|safe`, CSP `default-src 'none'; style-src 'self'; img-src 'self'`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`, no third-party requests; SVG logo served sandboxed.

@@ -2,6 +2,18 @@
 
 ## 1.0.0 – unreleased
 
+- New, readable URL form `GET /public/download/<document id>` as a complement to the legacy `?Q4=` form, for links
+  shared from now on. Opt-in via `READABLE_DOWNLOAD_URLS` (default off = only the legacy URL); both forms use the
+  same view, validation, allow-list, rate limits and statistics log. Ids that do not match `DOCUMENT_ID_PATTERN`
+  are redirected to the DMS web client like any other path.
+- New link tool `GET /public/link`: a form that builds the public link for a document id (readable form if enabled,
+  otherwise the legacy form) and checks whether the document is currently available, showing file name, blob, size
+  and type. The check contacts the DMS exactly like a download and shares its rate-limit budget, allow-list and
+  concurrency caps; results are not written to the statistics log. Access is configured with `LINK_TOOL_ACCESS`:
+  `off` (default), `internal` (only `LINK_ALLOWED_IPS` client addresses/networks) or `public`.
+- Start-up check `publicdocs.E009`: `DOCUMENT_ID_PATTERN` must not match an empty document id; `publicdocs.E010`:
+  `LINK_TOOL_ACCESS=internal` requires `LINK_ALLOWED_IPS`.
+
 - Security hardening after review: status page only over HTTPS (403 without challenge otherwise, `STATUS_ALLOW_HTTP` for
   tests), password ≥ 16 characters, lock-out after repeated wrong passwords; per-client limit evaluated before the global
   one (junk can no longer starve other visitors); `TRUSTED_PROXY_COUNT` defaults to 0, `X-Forwarded-*` entries with ports

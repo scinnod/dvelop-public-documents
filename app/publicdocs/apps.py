@@ -88,6 +88,23 @@ def configuration_checks(app_configs, **kwargs):
                 id="publicdocs.E008",
             )
         )
+    if re.fullmatch(settings.DOCUMENT_ID_PATTERN, ""):
+        errors.append(
+            checks.Error(
+                "DOCUMENT_ID_PATTERN must not match an empty document id.",
+                hint="Require at least one character, e.g. [A-Z]{1,2}[0-9]{6,12} (not [A-Z]*).",
+                id="publicdocs.E009",
+            )
+        )
+    if settings.LINK_TOOL_ACCESS == "internal" and not settings.LINK_ALLOWED_NETWORKS:
+        errors.append(
+            checks.Error(
+                "LINK_TOOL_ACCESS=internal requires LINK_ALLOWED_IPS.",
+                hint="Set LINK_ALLOWED_IPS (comma separated addresses or CIDR networks) or use "
+                "LINK_TOOL_ACCESS=off/public instead.",
+                id="publicdocs.E010",
+            )
+        )
     bind_address = os.environ.get("BIND_ADDRESS", "127.0.0.1")
     if settings.TRUSTED_PROXY_COUNT > 0 and bind_address not in {"127.0.0.1", "::1", "localhost"}:
         errors.append(
