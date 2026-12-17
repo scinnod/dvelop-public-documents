@@ -492,6 +492,13 @@ class StatusTests(DmsTestCase):
         self.assertContains(response, DOC)
         self.assertEqual(response["Cache-Control"], "no-store")
 
+    def test_link_check_figure_only_appears_while_the_link_tool_is_enabled(self):
+        self.assertNotContains(self.get_status(STATUS_PW), "Link checks")
+        with override_settings(LINK_TOOL_ACCESS="public"):
+            self.assertContains(self.get_status(STATUS_PW), "Link checks (24 h)")
+        with override_settings(LINK_TOOL_ACCESS="internal"):
+            self.assertContains(self.get_status(STATUS_PW), "Link checks (24 h)")
+
     @override_settings(
         STATUS_ALLOWED_NETWORKS=[ipaddress.ip_network("203.0.113.0/24"), ipaddress.ip_network("2001:db8::/32")]
     )
@@ -551,12 +558,35 @@ class LinkToolTests(DmsTestCase):
     def test_available_document_with_the_legacy_url(self):
         self.fake.add_pdf(DOC, filename="Organigramm-P.PDF")
         response = self.get_link({"doc": DOC})
-        self.assertContains(response, "Dokument ist verfügbar")
+        self.assertContains(response, "Dokument ist öffentlich verfügbar")
         self.assertContains(response, "Organigramm-P.PDF")
         self.assertContains(response, "application/pdf")
         self.assertContains(response, f"http://testserver/public/download?Q4={DOC}")
         self.assertEqual(len(self.fake.document_requests()), 1)
-        self.assertEqual(DownloadLog.objects.count(), 0, "checks are not downloads and are not logged")
+        row = DownloadLog.objects.get()
+        self.assertEqual((row.document_id, row.outcome, row.origin), (DOC, "ok", "check"))
+        self.assertEqual(row.size_bytes, len(PDF))
+
+    def test_checks_are_logged_but_do_not_distort_the_download_statistics(self):
+        self.fake.add_pdf(DOC)
+        self.get_link({"doc": DOC})
+        from publicdocs.logbook import compute_statistics
+
+        stats = compute_statistics()
+        self.assertEqual(stats["today"], 0)
+        self.assertEqual(stats["delivered_in_window"], 0)
+        self.assertEqual(stats["checks_last_24h"], 1)
+        self.assertEqual(stats["top_documents"], [])
+        self.assertEqual(stats["last_ok"], None)
+
+    def test_link_has_a_copy_button_and_only_self_hosted_script(self):
+        self.fake.add_pdf(DOC)
+        response = self.get_link({"doc": DOC})
+        self.assertContains(response, 'data-copy-target="link"')
+        self.assertContains(response, "/public/static/publicdocs/link.js")
+        self.assertIn("script-src 'self'", response["Content-Security-Policy"])
+        html = response.content.decode()
+        self.assertNotIn("Blob", html)  # internal detail; staff needs title, size and type only
 
     @override_settings(READABLE_DOWNLOAD_URLS=True)
     def test_available_document_with_the_readable_url(self):
@@ -571,9 +601,10 @@ class LinkToolTests(DmsTestCase):
 
     def test_unavailable_document(self):
         response = self.get_link({"doc": "P000000001"})
-        self.assertContains(response, "Dokument ist derzeit nicht verfügbar")
+        self.assertContains(response, "Dokument ist derzeit nicht öffentlich verfügbar")
         self.assertContains(response, "http://testserver/public/download?Q4=P000000001")
-        self.assertEqual(DownloadLog.objects.count(), 0)
+        row = DownloadLog.objects.get()
+        self.assertEqual((row.outcome, row.origin), ("not_found", "check"))
 
     def test_allowlist_is_respected_without_contacting_the_dms(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -581,13 +612,15 @@ class LinkToolTests(DmsTestCase):
             path.write_text("P000012346\n")
             with override_settings(DOCUMENT_ALLOWLIST_FILE=str(path)):
                 response = self.get_link({"doc": DOC})
-                self.assertContains(response, "Dokument ist derzeit nicht verfügbar")
+                self.assertContains(response, "Dokument ist derzeit nicht öffentlich verfügbar")
                 self.assertEqual(self.fake.requests, [])
 
     def test_dms_error_is_reported_as_temporarily_unavailable(self):
         self.fake.add_status(DOC, "main", 500)
         response = self.get_link({"doc": DOC})
         self.assertContains(response, "vorübergehend nicht erreichbar")
+        row = DownloadLog.objects.get()
+        self.assertEqual((row.outcome, row.origin), ("upstream_error", "check"))
 
     @override_settings(RATE_LIMIT_PER_IP="2/d")
     def test_checks_share_the_download_budget(self):
@@ -639,7 +672,7 @@ class LinkToolAccessTests(DmsTestCase):
         self.fake.add_pdf(DOC)
         allowed = self.client.get("/public/link", {"doc": DOC}, HTTP_X_FORWARDED_FOR="203.0.113.7")
         self.assertEqual(allowed.status_code, 200)
-        self.assertContains(allowed, "Dokument ist verfügbar")
+        self.assertContains(allowed, "Dokument ist öffentlich verfügbar")
         for ip in ("198.51.100.5", "203.0.114.1"):
             denied = self.client.get("/public/link", {"doc": DOC}, HTTP_X_FORWARDED_FOR=ip)
             self.assertEqual(denied.status_code, 404, ip)

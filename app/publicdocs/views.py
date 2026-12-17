@@ -258,11 +258,13 @@ def _deliver(request, document_id: str):
     return response
 
 
-# The link form needs form-action 'self'; everything else stays as strict as the global policy.
+# The link form needs form-action 'self' (submitting the search) and script-src 'self' (the
+# self-hosted copy-to-clipboard script); everything else stays as strict as the global policy.
 LINK_CSP = {
     "default-src": [CSP.NONE],
     "style-src": [CSP.SELF],
     "img-src": [CSP.SELF],
+    "script-src": [CSP.SELF],
     "base-uri": [CSP.NONE],
     "form-action": [CSP.SELF],
     "frame-ancestors": [CSP.NONE],
@@ -289,16 +291,15 @@ def link_builder(request):
     clients in LINK_ALLOWED_IPS (others get the same 404, before any counter or DMS contact - as
     with the status page), public everyone. The check itself contacts the DMS exactly like a
     download would, so it runs through the same protective path and the same rate-limit groups and
-    concurrency budget - it cannot be used to bypass or extend any of them. Checks are deliberately
-    not written to the statistics log (they are not downloads); they appear in the container log
-    only. What the check reveals (availability and file name) is no more than the public download
-    itself reveals.
+    concurrency budget - it cannot be used to bypass or extend any of them. Every check that
+    reaches the DMS is written to the statistics log like a download, marked with origin "check",
+    so probing document ids stays visible; the status page counts those checks separately.
     """
     if settings.LINK_TOOL_ACCESS == "off":
         return error_page(request, 404)
     if settings.LINK_TOOL_ACCESS == "internal" and not _client_in_networks(request, settings.LINK_ALLOWED_NETWORKS):
         return error_page(request, 404)
-    context = {"document_id": "", "link": "", "readable_urls": settings.READABLE_DOWNLOAD_URLS}
+    context = {"document_id": "", "link": ""}
     values = request.GET.getlist("doc")
     if not values:
         return _link_page(request, context)
@@ -324,20 +325,34 @@ def link_builder(request):
     ip = client_ip(request)
     if not gate.acquire(ip):
         return error_page(request, 429, {"Retry-After": "5"})
+
+    def log(outcome, **extra):
+        logbook.record(request, client_ip=ip, document_id=document_id, outcome=outcome, origin="check", **extra)
+        logbook.maybe_purge()
+
     try:
         stream = dms.get_client().fetch(document_id)
     except dms.DocumentUnavailable as exc:
         logger.info("link check doc=%s outcome=%s upstream=%s", document_id, exc.outcome, exc.upstream_status)
+        log(exc.outcome, upstream_status=exc.upstream_status)
         context["available"] = False
     except dms.UpstreamUnavailable as exc:
         logger.warning("link check doc=%s outcome=upstream_error: %s", document_id, exc)
+        log(DownloadLog.Outcome.UPSTREAM_ERROR, upstream_status=exc.upstream_status)
         context["upstream_error"] = True
     else:
         stream.close()  # only the metadata is of interest here, not the body
+        logger.info("link check doc=%s outcome=ok blob=%s ms=%d", document_id, stream.blob, stream.duration_ms)
+        log(
+            DownloadLog.Outcome.OK,
+            blob=stream.blob,
+            upstream_status=stream.upstream_status,
+            duration_ms=stream.duration_ms,
+            size=stream.size,
+        )
         context.update(
             available=True,
             filename=stream.filename,
-            blob=stream.blob,
             size=stream.size,
             content_type=stream.content_type,
         )
@@ -402,7 +417,12 @@ def status(request):
     response = render(
         request,
         "publicdocs/status.html",
-        {"stats": logbook.compute_statistics(), "dms": dms_state, "dms_url": settings.DMS_BASE_URL},
+        {
+            "stats": logbook.compute_statistics(),
+            "dms": dms_state,
+            "dms_url": settings.DMS_BASE_URL,
+            "link_tool": settings.LINK_TOOL_ACCESS != "off",
+        },
     )
     response["Cache-Control"] = "no-store"
     return response

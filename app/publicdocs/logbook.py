@@ -30,17 +30,21 @@ def record(
     client_ip: str,
     document_id: str,
     outcome: str,
+    origin: str = DownloadLog.Origin.DOWNLOAD,
     blob: str = "",
     upstream_status: int | None = None,
     duration_ms: int = 0,
     size: int | None = None,
 ) -> None:
-    """Persist one log row. A failing database must never prevent document delivery."""
+    """Persist one log row (origin: download or link tool check).
+
+    A failing database must never prevent document delivery."""
     global _writes_since_purge
     try:
         DownloadLog.objects.create(
             document_id=document_id,
             outcome=outcome,
+            origin=origin,
             blob=blob,
             upstream_status=upstream_status,
             duration_ms=duration_ms,
@@ -115,15 +119,17 @@ def reset_purge_timer() -> None:
 
 
 def compute_statistics(now=None) -> dict:
-    """Aggregate figures for the status page."""
+    """Aggregate figures for the status page. Download figures count downloads only; link tool
+    checks are reported separately so that probing stays visible without distorting them."""
     now = now or timezone.now()
     tz = timezone.get_current_timezone()
     today = timezone.localtime(now, tz).date()
     window_days = settings.STATUS_WINDOW_DAYS
     window_start = now - timedelta(days=window_days)
     ok = DownloadLog.Outcome.OK
+    downloads = DownloadLog.objects.filter(origin=DownloadLog.Origin.DOWNLOAD)
 
-    last_24h = DownloadLog.objects.filter(timestamp__gte=now - timedelta(hours=24)).aggregate(
+    last_24h = downloads.filter(timestamp__gte=now - timedelta(hours=24)).aggregate(
         total=Count("id"),
         delivered=Count("id", filter=Q(outcome=ok)),
         unavailable=Count(
@@ -140,7 +146,7 @@ def compute_statistics(now=None) -> dict:
     )
 
     daily_rows = (
-        DownloadLog.objects.filter(timestamp__gte=window_start, outcome=ok)
+        downloads.filter(timestamp__gte=window_start, outcome=ok)
         .annotate(day=TruncDate("timestamp", tzinfo=tz))
         .values("day")
         .annotate(count=Count("id"))
@@ -160,15 +166,18 @@ def compute_statistics(now=None) -> dict:
         for offset in range(chart_days)
     ]
     top_documents = list(
-        DownloadLog.objects.filter(timestamp__gte=window_start, outcome=ok)
+        downloads.filter(timestamp__gte=window_start, outcome=ok)
         .values("document_id")
         .annotate(count=Count("id"))
         .order_by("-count", "document_id")[:10]
     )
-    last_ok = DownloadLog.objects.filter(outcome=ok).aggregate(t=Max("timestamp"))["t"]
+    last_ok = downloads.filter(outcome=ok).aggregate(t=Max("timestamp"))["t"]
     last_error = DownloadLog.objects.filter(outcome=DownloadLog.Outcome.UPSTREAM_ERROR).aggregate(t=Max("timestamp"))[
         "t"
     ]
+    checks_last_24h = DownloadLog.objects.filter(
+        timestamp__gte=now - timedelta(hours=24), origin=DownloadLog.Origin.CHECK
+    ).count()
     return {
         "now": now,
         "window_days": window_days,
@@ -183,6 +192,7 @@ def compute_statistics(now=None) -> dict:
         "top_documents": top_documents,
         "last_ok": last_ok,
         "last_error": last_error,
+        "checks_last_24h": checks_last_24h,
         "log_rows": bounds["rows"],
         "oldest_entry": bounds["first"],
         "retention_days": settings.LOG_RETENTION_DAYS,

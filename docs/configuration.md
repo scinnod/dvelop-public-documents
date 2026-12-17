@@ -66,7 +66,8 @@ Defaults are shown in the last column; **bold** variables have no default and ar
 | `LOG_IPV4_PREFIX`, `LOG_IPV6_PREFIX` | Bits kept when masking. `24` turns `198.51.100.77` into `198.51.100.0`; `32`/`128` store the full address. | `24`, `48` |
 | `LOG_REFERRER` | `full` (the `Referer` header as sent; only control characters removed, max. 2048 characters), `path` (without query string/fragment/credentials), `origin` (scheme+host) or `none`. Which `Referer` a browser sends at all is decided by the browser and the referring page's referrer policy. | `full` |
 
-What is stored per request that reached the DMS: time, document id, outcome, blob (`main`/`p1`),
+What is stored per request that reached the DMS: time, document id, outcome, origin (download or link tool
+check), blob (`main`/`p1`),
 DMS HTTP status, DMS response time, size (if announced), referrer (per `LOG_REFERRER`), masked IP (optional).
 Not stored: user agent, cookies, full IP (unless prefix is 32/128), invalid or rate-limited requests.
 Note that a full referrer URL can contain query parameters of the referring page; keep this in mind for the data protection documentation.
@@ -75,9 +76,11 @@ Note that a full referrer URL can contain query parameters of the referring page
 
 `/public/link` is a form for link creators: enter a document id, get the public link (readable form if
 `READABLE_DOWNLOAD_URLS` is on, otherwise the legacy `?Q4=` form) and a check whether the document is currently
-available (file name, blob, size, type). The check contacts the DMS like a download would, uses the same
-rate-limit groups and budget, honours `DOCUMENT_ALLOWLIST_FILE` and takes a concurrency slot while it runs; its
-results are not written to the statistics log.
+available (file name, size, type), with a button to copy the link to the clipboard. The check contacts the DMS
+like a download would, uses the same rate-limit groups and budget, honours `DOCUMENT_ALLOWLIST_FILE` and takes a
+concurrency slot while it runs. Every check that reaches the DMS is logged like a download, marked as a link
+check (`origin`), so probing document ids stays visible; the status page counts the checks separately and keeps
+the download figures clean (the "Link checks" figure appears only while the tool is enabled).
 
 | Variable | Meaning | Default |
 |---|---|---|

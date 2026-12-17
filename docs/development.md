@@ -53,8 +53,9 @@ only clients in `LINK_ALLOWED_IPS`, outsiders get the 404 before any counter or 
 The check runs `DmsClient.fetch()` exactly like a download (including
 allow-list, global rate limit and a concurrency slot, which is released immediately after the metadata has
 been read), and it uses the *same* per-client and global rate-limit groups as the download – so checks and
-downloads share one budget and the tool cannot be used to multiply DMS requests. Checks are intentionally not
-written to `DownloadLog` (they are not downloads); they appear in the container log only.
+downloads share one budget and the tool cannot be used to multiply DMS requests. Every check that reaches the
+DMS is written to `DownloadLog` with `origin="check"`; `compute_statistics` keeps the download figures separate
+and reports the link checks of the last 24 h as their own figure on the status page.
 
 ## d.velop API references
 

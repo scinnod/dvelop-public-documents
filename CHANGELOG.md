@@ -7,9 +7,13 @@
   same view, validation, allow-list, rate limits and statistics log. Ids that do not match `DOCUMENT_ID_PATTERN`
   are redirected to the DMS web client like any other path.
 - New link tool `GET /public/link`: a form that builds the public link for a document id (readable form if enabled,
-  otherwise the legacy form) and checks whether the document is currently available, showing file name, blob, size
-  and type. The check contacts the DMS exactly like a download and shares its rate-limit budget, allow-list and
-  concurrency caps; results are not written to the statistics log. Access is configured with `LINK_TOOL_ACCESS`:
+  otherwise the legacy form) and checks whether the document is currently available, showing file name, size and
+  type plus a button to copy the link to the clipboard (self-hosted script and icon, no external resources).
+  The check contacts the DMS exactly like a download and shares its rate-limit budget, allow-list and
+  concurrency caps; every check that reaches the DMS is logged like a download, marked as link check (new
+  `origin` field + migration), so probing document ids stays visible. The status page counts link checks
+  separately and its download figures stay unaffected (the figure is only shown while the tool is enabled).
+  Access is configured with `LINK_TOOL_ACCESS`:
   `off` (default), `internal` (only `LINK_ALLOWED_IPS` client addresses/networks) or `public`.
 - Start-up check `publicdocs.E009`: `DOCUMENT_ID_PATTERN` must not match an empty document id; `publicdocs.E010`:
   `LINK_TOOL_ACCESS=internal` requires `LINK_ALLOWED_IPS`.

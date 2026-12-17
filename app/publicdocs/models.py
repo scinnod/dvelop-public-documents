@@ -12,9 +12,19 @@ class DownloadLog(models.Model):
         UNSUPPORTED = "unsupported_type", "Unsupported content type"
         UPSTREAM_ERROR = "upstream_error", "DMS unavailable / error"
 
+    class Origin(models.TextChoices):
+        DOWNLOAD = "download", "Download"
+        CHECK = "check", "Link tool check"
+
     timestamp = models.DateTimeField(default=timezone.now, db_index=True)
     document_id = models.CharField(max_length=64, db_index=True)
     outcome = models.CharField(max_length=20, choices=Outcome.choices)
+    origin = models.CharField(
+        max_length=10,
+        choices=Origin.choices,
+        default=Origin.DOWNLOAD,
+        help_text="Where the request came from: the download or the link tool's availability check",
+    )
     blob = models.CharField(max_length=8, blank=True, help_text="DMS blob served: main or p1")
     upstream_status = models.PositiveSmallIntegerField(null=True, blank=True)
     duration_ms = models.PositiveIntegerField(default=0, help_text="Time until the DMS answered")

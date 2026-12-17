@@ -80,6 +80,11 @@
         {% if dms.last_login_error %}
         <li class="list-group-item text-danger">Last login error: {{ dms.last_login_error.0|date:"d.m.Y H:i:s" }} – {{ dms.last_login_error.1 }}</li>
         {% endif %}
+        {% if link_tool %}
+        <li class="list-group-item d-flex justify-content-between"><span>Link checks (24 h)</span>
+          <span>{{ stats.checks_last_24h }}</span>
+        </li>
+        {% endif %}
         <li class="list-group-item d-flex justify-content-between"><span>Last delivery</span>
           <span>{% if stats.last_ok %}{{ stats.last_ok|date:"d.m.Y H:i:s" }}{% else %}–{% endif %}</span></li>
         <li class="list-group-item d-flex justify-content-between"><span>Last DMS error (logged)</span>
